@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz migration dashboard</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+/* A daily glance: are we going to make 31 January, and where is the work stuck?
+   DOC-track look shared with the tracker. Chart colours validated (dataviz validator, light surface). */
+:root{--doc:#1f4a37;--doc2:#173a2b;--sign:#f2c230;--paper:#f6f1e3;--ink:#1b2a22;--mut:#5b6b60;--line:#e6e0cf;--grid:#ece7da;
+  --done:#008a17;--middle:#6a4ce2;--checking:#00b894;--doing:#f47230;--todo:#dcd6c6;--s1:#257de0;--s2:#f47230;--target:#9aa39c;
+  --good:#1d6b3a;--bad:#b3261e}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--doc);color:var(--paper);padding:18px max(4vw,16px)}
+header .top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:26px}
+header a{color:var(--paper);font-weight:600;margin-left:14px}
+.fresh{color:#cfdcd2;font-size:14px;margin-top:4px}
+main{padding:20px max(4vw,16px);display:grid;gap:20px;max-width:1300px;margin:0 auto}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.tile .lab{color:var(--mut);font-size:14px;font-weight:600}
+.tile .big{font-size:38px;font-weight:700;line-height:1.1;margin:4px 0;font-variant-numeric:tabular-nums}
+.tile .sub{color:var(--mut);font-size:14px}
+.tile .meter{height:8px;border-radius:4px;background:var(--todo);overflow:hidden;margin-top:8px}
+.tile .meter span{display:block;height:100%;background:var(--done);border-radius:4px}
+.flag{display:inline-flex;align-items:center;gap:6px;font-weight:700}
+.flag.good{color:var(--good)}.flag.bad{color:var(--bad)}.flag.wait{color:var(--mut)}
+.grid2{display:grid;grid-template-columns:1.4fr 1fr;gap:20px}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+h2{margin:0;font-size:18px}
+.card .note{color:var(--mut);font-size:14px;margin:2px 0 10px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;margin-bottom:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.legend i.ln{height:3px;border-radius:2px}
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{font:12px system-ui,sans-serif;fill:var(--mut)}
+.chart .lbl{fill:var(--ink);font-weight:600}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:#fff;font-size:13px;padding:6px 9px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-110%);z-index:2}
+.tip b{display:block}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{color:var(--mut);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td{white-space:nowrap}td:first-child{white-space:normal}
+.scroll{max-height:440px;overflow:auto}
+.mini{display:flex;height:8px;width:110px;border-radius:4px;overflow:hidden;background:var(--todo);gap:2px}
+.mini span{display:block;height:100%}
+.jira{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;border-radius:10px;background:#e4e9f2;color:#253858;text-decoration:none;white-space:nowrap}
+.jira.InProgress{background:#deebff;color:#0747a6}.jira.Done{background:#e3fcef;color:#006644}.jira.warn{background:#ffebe6;color:#bf2600}
+details summary{cursor:pointer;color:var(--doc);font-weight:600;font-size:14px;margin-top:8px}
+a{color:var(--doc)}
+.feed div{padding:5px 0;border-bottom:1px solid var(--line);font-size:14px}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>Quiz migration dashboard</h1>
+    <nav><a href="/">Tracker</a><a href="/track">The Track</a></nav>
+  </div>
+  <div class="fresh" id="fresh">Loading…</div>
+</header>
+<main>
+  <div class="tiles">
+    <div class="card tile"><div class="lab">Wave 1 ready</div><div class="big" id="t-w1">—</div><div class="sub" id="t-w1s"></div><div class="meter"><span id="t-w1m" style="width:0"></span></div></div>
+    <div class="card tile"><div class="lab">Wave 1 forecast</div><div class="big" id="t-fc">—</div><div class="sub" id="t-fcs"></div></div>
+    <div class="card tile"><div class="lab">Pace</div><div class="big" id="t-pace">—</div><div class="sub" id="t-paces"></div></div>
+    <div class="card tile"><div class="lab">All quizzes ready</div><div class="big" id="t-all">—</div><div class="sub" id="t-alls"></div><div class="meter"><span id="t-allm" style="width:0"></span></div></div>
+  </div>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Wave 1: ready over time</h2>
+      <p class="note">Quizzes ready for students (checking, done, or left in Moodle-in-the-middle), against the straight line to all 121 by 31 January.</p>
+      <div class="legend"><span><i class="ln" style="background:var(--s1)"></i>Ready</span><span><i class="ln" style="background:var(--target)"></i>Needed to finish by 31 Jan</span></div>
+      <div class="chart" id="c-line"></div>
+    </section>
+    <section class="card">
+      <h2>Quizzes moved each day</h2>
+      <p class="note">Last six weeks. The first Aoroa check counts past work, so it is the starting line, not pace.</p>
+      <div class="legend"><span><i style="background:var(--s1)"></i>Ticked in the tracker</span><span><i style="background:var(--s2)"></i>Found by the Aoroa check</span></div>
+      <div class="chart" id="c-day"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Every quiz, by when it's needed</h2>
+    <p class="note">Each bar is a wave; the number at the end is how many are ready.</p>
+    <div class="legend" id="st-legend"></div>
+    <div class="chart" id="c-wave"></div>
+    <details><summary>Show as a table</summary><div class="scroll"><table id="t-wave"></table></div></details>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Wave 1 papers still to finish</h2>
+      <p class="note" id="w1p-note"></p>
+      <div class="scroll"><table><thead><tr><th>Paper</th><th>First needed</th><th>Progress</th><th class="n">Left</th><th class="n">Hours left</th><th>Jira</th></tr></thead><tbody id="w1p"></tbody></table></div>
+    </section>
+    <section class="card">
+      <h2>Needs a look</h2>
+      <p class="note">Papers closed in Jira with quizzes still to move.</p>
+      <div class="scroll"><table><tbody id="flags"></tbody></table></div>
+      <h2 style="margin-top:18px">Latest changes</h2>
+      <div class="feed" id="feed"></div>
+    </section>
+  </div>
+</main>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const nf = new Intl.NumberFormat('en-NZ');
+const ST = [['done', 'Done in Aoroa'], ['middle', 'Moodle-in-the-middle'], ['checking', 'Checking'], ['doing', 'Being moved'], ['todo', 'Not started']];
+const READY = new Set(['done', 'middle', 'checking']);
+const DUE = new Date('2027-01-31T00:00');
+const dLong = (d) => d.toLocaleDateString('en-NZ', {day: 'numeric', month: 'short', year: 'numeric'});
+const dShort = (d) => d.toLocaleDateString('en-NZ', {day: 'numeric', month: 'short'});
+const day = (s) => new Date(s + 'T00:00');
+const unent = (s) => String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.append(e); return e; };
+const td = (tr, text, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; if (text instanceof Node) c.append(text); else c.textContent = text; tr.append(c); return c; };
+$('st-legend').replaceChildren(...ST.map(([k, n]) => { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = `var(--${k})`; s.append(i, n); return s; }));
+
+function tipFor(box) { let t = box.querySelector('.tip'); if (!t) { t = document.createElement('div'); t.className = 'tip'; t.hidden = true; box.append(t); } return t; }
+function showTip(box, x, y, title, line) { const t = tipFor(box); t.replaceChildren(); const b = document.createElement('b'); b.textContent = title; t.append(b, line); t.style.left = x + 'px'; t.style.top = y + 'px'; t.hidden = false; }
+function hideTip(box) { tipFor(box).hidden = true; }
+
+// ---------------------------------------------------------------- line: Wave 1 ready vs needed
+function lineChart(box, line, w1Total) {
+  box.replaceChildren();
+  const W = 640, H = 260, m = {l: 40, r: 16, t: 14, b: 28};
+  const pts = line.map((p) => ({d: day(p.day), v: p.w1_moved}));
+  const start = pts.length ? pts[0].d : new Date(); const end = new Date(Math.max(+DUE, +(pts.length ? pts[pts.length - 1].d : DUE)));
+  const x = (d) => m.l + (d - start) / Math.max(1, end - start) * (W - m.l - m.r);
+  const y = (v) => H - m.b - v / Math.max(1, w1Total) * (H - m.t - m.b);
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Wave 1 quizzes ready: ${pts.length ? pts[pts.length - 1].v : 0} of ${w1Total}`}, box);
+  [0, .25, .5, .75, 1].forEach((f) => { const v = Math.round(w1Total * f); el('line', {x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--grid)', 'stroke-width': 1}, svg);
+    el('text', {x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end'}, svg).textContent = v; });
+  const months = []; for (let d = new Date(start.getFullYear(), start.getMonth() + 1, 1); d <= end; d.setMonth(d.getMonth() + 1)) months.push(new Date(d));
+  months.forEach((d) => { el('text', {x: x(d), y: H - 8, 'text-anchor': 'middle'}, svg).textContent = d.toLocaleDateString('en-NZ', {month: 'short'}); });
+  if (pts.length) {
+    const base = pts[0]; // target: straight line from where we started to everything by 31 Jan
+    el('line', {x1: x(base.d), y1: y(base.v), x2: x(DUE), y2: y(w1Total), stroke: 'var(--target)', 'stroke-width': 2, 'stroke-linecap': 'round'}, svg);
+    el('text', {x: x(DUE) - 4, y: y(w1Total) - 6, 'text-anchor': 'end'}, svg).textContent = '31 Jan';
+    const path = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.d).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
+    el('path', {d: path, fill: 'none', stroke: 'var(--s1)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
+    const lp = pts[pts.length - 1];
+    el('circle', {cx: x(lp.d), cy: y(lp.v), r: 5, fill: 'var(--s1)', stroke: '#fff', 'stroke-width': 2}, svg);
+    const t = el('text', {x: x(lp.d) + 8, y: y(lp.v) - 8, class: 'lbl'}, svg); t.textContent = `${lp.v} ready`;
+    const cross = el('line', {y1: m.t, y2: H - m.b, stroke: 'var(--mut)', 'stroke-width': 1, opacity: 0}, svg);
+    const hit = el('rect', {x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: 'transparent'}, svg);
+    const move = (ev) => { const r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) / r.width * W;
+      let best = pts[0]; pts.forEach((p) => { if (Math.abs(x(p.d) - sx) < Math.abs(x(best.d) - sx)) best = p; });
+      const need = Math.round(base.v + (w1Total - base.v) * Math.min(1, Math.max(0, (best.d - base.d) / (DUE - base.d))));
+      cross.setAttribute('x1', x(best.d)); cross.setAttribute('x2', x(best.d)); cross.setAttribute('opacity', .5);
+      showTip(box, x(best.d) / W * r.width, y(best.v) / H * r.height, dLong(best.d), `${best.v} ready · ${need} needed by now on the line`); };
+    hit.addEventListener('pointermove', move); hit.addEventListener('pointerleave', () => { cross.setAttribute('opacity', 0); hideTip(box); });
+    if (pts.length < 2) { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'One day of data so far: the line grows as the days go by.'; box.append(n); }
+  }
+}
+
+// ---------------------------------------------------------------- columns: moved per day
+function dayChart(box, perDay) {
+  box.replaceChildren();
+  const days = []; const today = new Date(); today.setHours(0, 0, 0, 0);
+  for (let i = 41; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); const k = d.toLocaleDateString('en-CA');
+    const f = perDay.find((p) => p.day === k) || {team: 0, aoroa: 0}; days.push({d, team: f.team, aoroa: f.aoroa}); }
+  const W = 480, H = 260, m = {l: 36, r: 8, t: 14, b: 28}, max = Math.max(5, ...days.map((d) => d.team + d.aoroa));
+  const top = Math.ceil(max / 5) * 5, bw = (W - m.l - m.r) / days.length, cw = Math.min(24, bw - 2);
+  const y = (v) => H - m.b - v / top * (H - m.t - m.b);
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Quizzes moved each day, last six weeks'}, box);
+  [0, top / 2, top].forEach((v) => { el('line', {x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--grid)'}, svg); el('text', {x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end'}, svg).textContent = v; });
+  if (!days.some((d) => d.team + d.aoroa)) el('text', {x: W / 2, y: H / 2, 'text-anchor': 'middle'}, svg).textContent = 'Nothing moved yet';
+  days.forEach((d, i) => {
+    const x0 = m.l + i * bw + (bw - cw) / 2; let base = 0;
+    [['team', 'var(--s1)'], ['aoroa', 'var(--s2)']].forEach(([k, c]) => { const v = d[k]; if (!v) return;
+      const y1 = y(base + v), y0 = y(base) - (base ? 2 : 0), h = Math.max(1, y0 - y1);
+      const isTop = k === 'aoroa' || !d.aoroa, r = isTop ? Math.min(4, h / 2, cw / 2) : 0;
+      el('path', {d: `M${x0},${y0}V${y1 + r}${r ? `Q${x0},${y1} ${x0 + r},${y1}` : ''}H${x0 + cw - r}${r ? `Q${x0 + cw},${y1} ${x0 + cw},${y1 + r}` : ''}V${y0}Z`, fill: c}, svg); base += v; });
+    if (i % 7 === 6 || i === days.length - 1) el('text', {x: x0 + cw / 2, y: H - 8, 'text-anchor': 'middle'}, svg).textContent = dShort(d.d);
+    const hit = el('rect', {x: m.l + i * bw, y: m.t, width: bw, height: H - m.t - m.b, fill: 'transparent'}, svg);
+    hit.addEventListener('pointerenter', () => { const r = svg.getBoundingClientRect();
+      showTip(box, (x0 + cw / 2) / W * r.width, y(d.team + d.aoroa) / H * r.height, dLong(d.d), `${d.team} ticked · ${d.aoroa} found by Aoroa check`); });
+    hit.addEventListener('pointerleave', () => hideTip(box));
+  });
+}
+
+// ---------------------------------------------------------------- bars: each wave by status
+function waveChart(box, Q) {
+  box.replaceChildren();
+  const waves = [...new Set(Q.map((q) => q.wave))].sort();
+  const rows = waves.map((w) => { const l = Q.filter((q) => q.wave === w && q.status !== 'dropped'); const c = {}; ST.forEach(([k]) => c[k] = l.filter((q) => q.status === k).length); return {w, n: l.length, c, ready: l.filter((q) => READY.has(q.status)).length}; });
+  const W = 900, rowH = 40, m = {l: 190, r: 70, t: 4}, H = m.t + rows.length * rowH, max = Math.max(...rows.map((r) => r.n));
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Quizzes by wave and status'}, box);
+  const sx = (v) => v / max * (W - m.l - m.r);
+  rows.forEach((r, i) => {
+    const yy = m.t + i * rowH + 8, bh = 22;
+    el('text', {x: m.l - 10, y: yy + 16, 'text-anchor': 'end', class: 'lbl'}, svg).textContent = r.w.replace(/^\d\.\s*/, '');
+    let x0 = m.l; const segs = ST.filter(([k]) => r.c[k]);
+    segs.forEach(([k, name], j) => { const w = Math.max(1, sx(r.c[k]) - (j < segs.length - 1 ? 2 : 0)), last = j === segs.length - 1, rr = last ? Math.min(4, w / 2) : 0;
+      el('path', {d: `M${x0},${yy}H${x0 + w - rr}${rr ? `Q${x0 + w},${yy} ${x0 + w},${yy + rr}` : ''}V${yy + bh - rr}${rr ? `Q${x0 + w},${yy + bh} ${x0 + w - rr},${yy + bh}` : ''}H${x0}Z`, fill: `var(--${k})`}, svg);
+      const hit = el('rect', {x: x0, y: yy - 6, width: Math.max(w, 6), height: bh + 12, fill: 'transparent'}, svg);
+      hit.addEventListener('pointerenter', () => { const b = svg.getBoundingClientRect(); showTip(box, (x0 + w / 2) / W * b.width, yy / H * b.height, r.w.replace(/^\d\.\s*/, ''), `${name}: ${nf.format(r.c[k])} of ${nf.format(r.n)}`); });
+      hit.addEventListener('pointerleave', () => hideTip(box));
+      x0 += sx(r.c[k]); });
+    el('text', {x: m.l + sx(r.n) + 8, y: yy + 16, class: 'lbl'}, svg).textContent = `${nf.format(r.ready)} / ${nf.format(r.n)}`;
+  });
+  const t = $('t-wave'); t.replaceChildren();
+  const hr = document.createElement('tr'); ['Needed', ...ST.map(([, n]) => n), 'Total'].forEach((h, i) => { const th = document.createElement('th'); th.textContent = h; if (i) th.className = 'n'; hr.append(th); }); t.append(hr);
+  rows.forEach((r) => { const tr = document.createElement('tr'); td(tr, r.w.replace(/^\d\.\s*/, '')); ST.forEach(([k]) => td(tr, nf.format(r.c[k]), 'n')); td(tr, nf.format(r.n), 'n'); t.append(tr); });
+}
+
+function jiraBadge(j, site, warn) {
+  if (!j) { const s = document.createElement('span'); s.className = 'jira'; s.textContent = 'Not in Jira'; return s; }
+  const a = document.createElement('a'); a.href = `${site}/browse/${j.jira_key}`; a.target = '_blank'; a.rel = 'noopener';
+  a.className = 'jira ' + (warn ? 'warn' : j.jira_category.replace(/\s/g, '')); a.textContent = `${j.jira_key} · ${j.jira_status}`; return a;
+}
+
+async function load() {
+  const [rq, rp, rg, rh] = await Promise.all([fetch('/api/quizzes'), fetch('/api/papers'), fetch('/api/progress'), fetch('/api/history?limit=10')]);
+  if ([rq, rp, rg].some((r) => r.status === 401)) { location.href = '/'; return; }
+  const Q = await rq.json(), P = await rp.json(), G = await rg.json(), H = rh.ok ? await rh.json() : [];
+  const f = P.forecast, live = Q.filter((q) => q.status !== 'dropped');
+  const now = new Date(), daysLeft = Math.ceil((DUE - now) / 864e5);
+
+  // freshness
+  const when = (s) => s ? new Date(s).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '';
+  $('fresh').textContent = [`Updated ${when(now.toISOString())}`, P.aoroa.checked_at ? `Aoroa last checked ${when(P.aoroa.checked_at)}` : 'Aoroa not checked yet',
+    P.jira.mode === 'live' ? `Jira read ${when(P.jira.synced_at)}` : `Jira snapshot from ${when(P.jira.synced_at)}`, 'refreshes every 5 minutes'].join(' · ');
+
+  // tiles
+  $('t-w1').textContent = `${nf.format(f.w1_moved)} of ${nf.format(f.w1)}`;
+  $('t-w1s').textContent = daysLeft > 0 ? `${daysLeft} days to 31 January` : 'Due date has passed';
+  $('t-w1m').style.width = (f.w1 ? f.w1_moved / f.w1 * 100 : 0) + '%';
+  $('t-all').textContent = `${nf.format(f.moved)} of ${nf.format(f.live)}`;
+  $('t-alls').textContent = f.all_finish ? `At this pace, all done ${dLong(day(f.all_finish))}` : `${nf.format(f.left)} still to move`;
+  $('t-allm').style.width = (f.live ? f.moved / f.live * 100 : 0) + '%';
+  const fc = $('t-fc'), fs = $('t-fcs'); fc.replaceChildren();
+  const flag = (cls, icon, text) => { const s = document.createElement('span'); s.className = 'flag ' + cls; s.textContent = `${icon} ${text}`; return s; };
+  if (!f.w1_left) { fc.append(flag('good', '✓', 'All ready')); fs.textContent = 'Every Wave 1 quiz is ready.'; }
+  else if (f.w1_finish) { const late = Math.round((day(f.w1_finish) - DUE) / 864e5);
+    fc.append(late > 0 ? flag('bad', '⚠', dShort(day(f.w1_finish))) : flag('good', '✓', dShort(day(f.w1_finish))));
+    fs.textContent = late > 0 ? `${late} days after 31 January at this pace` : `${-late} days to spare at this pace`; }
+  else if (f.pace_per_week === 0) { fc.append(flag('bad', '⚠', 'Stalled')); fs.textContent = `Nothing moved since ${dShort(new Date(f.since))}`; }
+  else { fc.append(flag('wait', '…', 'Not yet')); fs.textContent = 'Shows once there are a few days of progress after the first Aoroa check'; }
+  $('t-pace').textContent = f.pace_per_week != null ? `${Math.round(f.pace_per_week)} a week` : '—';
+  $('t-paces').textContent = f.needed_per_week != null ? `Wave 1 needs ${Math.ceil(f.needed_per_week)} a week` : '';
+
+  lineChart($('c-line'), G.line, f.w1);
+  dayChart($('c-day'), G.per_day);
+  waveChart($('c-wave'), Q);
+
+  // Wave 1 papers still to finish
+  const byPaper = new Map(); P.papers.forEach((p) => byPaper.set(p.paper, p));
+  const w1 = new Map(); live.filter((q) => q.wave.startsWith('1.')).forEach((q) => { if (!w1.has(q.paper)) w1.set(q.paper, []); w1.get(q.paper).push(q); });
+  const open = [...w1].map(([p, l]) => ({p, l, left: l.filter((q) => !READY.has(q.status)), first: l.map((q) => q.needed_by).filter(Boolean).sort()[0] || ''}))
+    .filter((r) => r.left.length).sort((a, b) => (a.first || '9').localeCompare(b.first || '9') || b.left.length - a.left.length);
+  $('w1p-note').textContent = open.length ? `${open.length} papers, soonest first.` : 'Every Wave 1 paper is ready.';
+  $('w1p').replaceChildren(...open.map((r) => { const tr = document.createElement('tr'); const a = document.createElement('a'); a.href = '/?paper=' + encodeURIComponent(r.p); a.textContent = r.p; td(tr, a);
+    td(tr, r.first ? dShort(day(r.first)) : '—');
+    const mini = document.createElement('div'); mini.className = 'mini'; mini.title = ST.map(([k, n]) => `${n}: ${r.l.filter((q) => q.status === k).length}`).join(', ');
+    ST.forEach(([k]) => { const c = r.l.filter((q) => q.status === k).length; if (!c || k === 'todo') return; const s = document.createElement('span'); s.style.width = c / r.l.length * 100 + '%'; s.style.background = `var(--${k})`; mini.append(s); });
+    td(tr, mini); td(tr, `${r.left.length} of ${r.l.length}`, 'n'); td(tr, nf.format(Math.round(r.left.reduce((s, q) => s + (+q.hours || 0), 0))), 'n');
+    const pp = byPaper.get(r.p); td(tr, jiraBadge(pp && pp.jira, P.jira.site, false)); return tr; }));
+
+  // flags
+  const flags = P.papers.filter((p) => p.jira && p.jira.jira_category === 'Done' && (p.status.todo + p.status.doing) > 0);
+  $('flags').replaceChildren(...(flags.length ? flags.map((p) => { const tr = document.createElement('tr'); const a = document.createElement('a'); a.href = '/?paper=' + encodeURIComponent(p.paper); a.textContent = p.paper;
+    td(tr, a); td(tr, jiraBadge(p.jira, P.jira.site, true)); td(tr, `${p.status.todo + p.status.doing} to move`, 'n'); return tr; })
+    : [(() => { const tr = document.createElement('tr'); td(tr, 'None right now.'); return tr; })()]));
+  const S = Object.fromEntries(ST);
+  $('feed').replaceChildren(...(H.length ? H.map((x) => { const d = document.createElement('div');
+    d.textContent = `${when(x.at)} · ${x.by_name}: ${x.paper} “${unent(x.quiz)}” → ${S[x.new_status] || x.new_status}`; return d; }) : [Object.assign(document.createElement('div'), {textContent: 'No changes yet.'})]));
+}
+load().catch((e) => { $('fresh').textContent = "Couldn't load. Reload to try again."; console.error(e); });
+setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 300000);
+}
+</script>
+</body>
+</html>

@@ -42,6 +42,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   <p>Looks for medical papers' quizzes that already exist in Aoroa and tells the migration tracker. It only reads Aoroa, as you.</p>
 </header>
 <main>
+  <section id="auto" hidden>
+    <h2>Automatic check</h2>
+    <p id="auto-msg">Checking Aoroa and updating the tracker…</p>
+    <div class="row"><button id="auto-now">Check again now</button><a id="auto-dash" target="_blank" rel="noopener">Open the dashboard</a></div>
+  </section>
   <section>
     <h2>1. Look in Aoroa</h2>
     <div class="grid">
@@ -80,6 +85,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 {
 const TARGETS = __TARGETS__;          // normalised course names the tracker cares about (filled in by the tracker)
 const TRACKER = __TRACKER__;
+const AUTO = __AUTO_TOKEN__;          // set only in the automatic version: a key that can post check results and nothing else
 const $ = (id) => document.getElementById(id);
 const log = (t) => { const l = $('log'); l.textContent += '\n' + t; l.scrollTop = l.scrollHeight; };
 const norm = (s) => (s || '').replace(/^\d{4}/, '').replace(/^[_ ]+|[_ ]+$/g, '').toLowerCase();
@@ -139,7 +145,7 @@ async function questionCount(ou, qid) {
   return c;
 }
 
-$('go').addEventListener('click', async () => {
+async function scan() {
   const b = $('go'); b.disabled = true; $('csv').disabled = true; $('log').textContent = 'Starting…'; ROWS = [];
   try {
     await versions();
@@ -160,9 +166,10 @@ $('go').addEventListener('click', async () => {
     $('sum').textContent = `Found ${ROWS.length} quizzes in ${keep.length - fails} courses` + (fails ? ` (${fails} courses couldn't be read)` : '') + '.';
     $('csv').disabled = !ROWS.length; $('s2').hidden = !ROWS.length;
     if (!ROWS.length) log('No quizzes found. Try a different search, or the "Only courses I\'m enrolled in" option.');
-  } catch (e) { log('Stopped: ' + e.message); }
-  b.disabled = false;
-});
+  } catch (e) { log('Stopped: ' + e.message); b.disabled = false; return false; }
+  b.disabled = false; return true;
+}
+$('go').addEventListener('click', scan);
 
 $('csv').addEventListener('click', () => {
   const cols = ['org_unit_id', 'offering_code', 'offering_name', 'quiz_id', 'quiz_name', 'questions', 'active'];
@@ -172,7 +179,7 @@ $('csv').addEventListener('click', () => {
 });
 
 async function send(apply) {
-  const code = $('code').value.trim(), by = $('by').value.trim();
+  const code = AUTO || $('code').value.trim(), by = AUTO ? 'Automatic' : $('by').value.trim();
   if (!code) { $('code').focus(); return null; }
   store.set('aqc-by', by);
   const r = await fetch(TRACKER + '/api/aoroa', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Team-Code': code},
@@ -198,6 +205,22 @@ $('preview').addEventListener('click', async () => {
   try { const j = await send(false); if (!j) return; show(j, false); $('apply').disabled = !j.will_change; }
   catch (e) { alert("Couldn't reach the tracker from Aoroa (" + e.message + '). Download the CSV and upload it on the tracker instead.'); }
 });
+if (AUTO) {
+  const KEY = 'aqc-last-auto', ls = {get: (k) => { try { return +localStorage.getItem(k) || 0; } catch { return 0; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
+  $('auto').hidden = false; $('auto-dash').href = TRACKER + '/dashboard'; $('code').closest('label').hidden = true; $('by').closest('label').hidden = true;
+  const runAuto = async () => {
+    $('auto-now').disabled = true; $('auto-msg').textContent = 'Checking Aoroa and updating the tracker…';
+    if (!(await scan()) || !ROWS.length) { $('auto-msg').textContent = "Couldn't read Aoroa this time. See the log below."; $('auto-now').disabled = false; return; }
+    try { const j = await send(true); ls.set(KEY, Date.now()); show(j, true);
+      $('auto-msg').textContent = `Done ${new Date().toLocaleTimeString('en-NZ', {hour: 'numeric', minute: '2-digit'})}: ${j.found} tracker quizzes are in Aoroa, ${j.changed} moved forward just now.`; }
+    catch (e) { $('auto-msg').textContent = "Read Aoroa but couldn't reach the tracker (" + e.message + '). Download the CSV and upload it in the tracker.'; }
+    $('auto-now').disabled = false;
+  };
+  $('auto-now').addEventListener('click', runAuto);
+  const last = ls.get(KEY);
+  if (Date.now() - last > 4 * 3600e3) runAuto();
+  else $('auto-msg').textContent = `Already checked at ${new Date(last).toLocaleTimeString('en-NZ', {hour: 'numeric', minute: '2-digit'})}. It checks again when you open this after four hours.`;
+}
 $('apply').addEventListener('click', async () => {
   $('apply').disabled = true;
   try { const j = await send(true); if (!j) { $('apply').disabled = false; return; } show(j, true); log(`Tracker updated: ${j.changed} quizzes moved forward.`); }

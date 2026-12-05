@@ -35,6 +35,10 @@ HERE = Path(__file__).parent
 DB_URL = os.environ.get("DATABASE_URL", "sqlite:///tracker.db")
 TEAM_CODE = os.environ.get("TEAM_CODE", "")
 SEED_KEY = os.environ.get("SEED_KEY", "")
+# Key carried by the automatic Aoroa check: it can post check results and nothing else.
+# Derived from the team code unless AOROA_TOKEN is set; changing either retires old copies.
+AOROA_TOKEN = os.environ.get("AOROA_TOKEN") or (
+    "aoroa-" + hmac.new((TEAM_CODE + "|aoroa-auto").encode(), b"v1", hashlib.sha256).hexdigest()[:32] if TEAM_CODE else "")
 STATUSES = {
     "todo": "Not started",
     "doing": "Being moved",
@@ -219,8 +223,10 @@ def authed(request: Request) -> bool:
 
 
 def need_auth(request: Request, header_ok: bool = False):
-    if header_ok and TEAM_CODE and hmac.compare_digest(request.headers.get("x-team-code", "").strip(), TEAM_CODE):
-        return
+    if header_ok:
+        h = request.headers.get("x-team-code", "").strip()
+        if (TEAM_CODE and hmac.compare_digest(h, TEAM_CODE)) or (AOROA_TOKEN and hmac.compare_digest(h, AOROA_TOKEN)):
+            return
     if not authed(request):
         raise HTTPException(401, "Enter the team code first")
 
@@ -339,6 +345,8 @@ def aoroa_check(request: Request, body: dict = Body(...)):
         changed = len(props)
         summary = f"{len(m['found'])} found in Aoroa, {changed} moved forward"
         first = not run("SELECT v FROM meta WHERE k='aoroa_checked_at'", fetch=True)
+        if first:
+            run("INSERT INTO meta (k, v) VALUES (%s,%s)", ["aoroa_first_at", now])
         snapshot(reset=first)       # the first check records past work as the starting line, not as pace
         for k, v in (("aoroa_checked_at", now), ("aoroa_summary", summary)):
             run("DELETE FROM meta WHERE k=%s", [k]); run("INSERT INTO meta (k, v) VALUES (%s,%s)", [k, v])
@@ -349,8 +357,34 @@ def aoroa_check(request: Request, body: dict = Body(...)):
             "close_names": sum(1 for x in m["found"] if x["how"] == "close name")}
 
 
+@app.get("/dashboard")
+def dashboard(request: Request):
+    return page("dashboard.html") if authed(request) else RedirectResponse("/")
+
+
+@app.get("/api/progress")
+def progress(request: Request):
+    """Daily progress line (from snapshots) and moves per day (from history), for the dashboard."""
+    need_auth(request)
+    snaps = run("SELECT at, moved, w1_moved FROM snapshots ORDER BY at", fetch=True)
+    daily = {}
+    for s_ in snaps:
+        daily[s_["at"][:10]] = {"day": s_["at"][:10], "moved": s_["moved"], "w1_moved": s_["w1_moved"]}
+    c = counts(); today = datetime.now(timezone.utc).date().isoformat()
+    daily[today] = {"day": today, "moved": c["moved"], "w1_moved": c["w1_moved"]}
+    hist = run("SELECT at, new_status, by_name FROM history ORDER BY at DESC LIMIT 5000", fetch=True)
+    per_day = {}
+    for h in hist:
+        if h["new_status"] in MOVED:
+            d = per_day.setdefault(h["at"][:10], {"day": h["at"][:10], "team": 0, "aoroa": 0})
+            d["aoroa" if "Aoroa check" in (h["by_name"] or "") else "team"] += 1
+    meta = {r["k"]: r["v"] for r in run("SELECT k, v FROM meta", fetch=True)}
+    return {"line": sorted(daily.values(), key=lambda x: x["day"]), "per_day": sorted(per_day.values(), key=lambda x: x["day"])[-42:],
+            "baseline": meta.get("aoroa_first_at", ""), "auto_check": bool(AOROA_TOKEN)}
+
+
 @app.get("/aoroa-check.html")
-def aoroa_page(request: Request):
+def aoroa_page(request: Request, auto: int = 0):
     """The Aoroa check page, filled in with the course names to look for. Upload it to a sandbox course in Aoroa."""
     need_auth(request)
     quizzes = run("SELECT DISTINCT paper FROM quizzes", fetch=True)
@@ -358,9 +392,11 @@ def aoroa_page(request: Request):
     targets = sorted(aoroa_match.paper_targets([r["paper"] for r in quizzes], jira))
     base = str(request.base_url).rstrip("/")
     html = (HERE / "static" / "aoroa_check.html").read_text()
-    html = html.replace("__TARGETS__", json.dumps(targets)).replace("__TRACKER__", json.dumps(base))
+    token = AOROA_TOKEN if (auto and AOROA_TOKEN) else ""
+    html = (html.replace("__TARGETS__", json.dumps(targets)).replace("__TRACKER__", json.dumps(base))
+            .replace("__AUTO_TOKEN__", json.dumps(token)))
     return Response(html, media_type="text/html",
-                    headers={"Content-Disposition": 'attachment; filename="aoroa-quiz-check.html"'})
+                    headers={"Content-Disposition": f'attachment; filename="aoroa-quiz-check{"-auto" if token else ""}.html"'})
 
 
 @app.post("/api/note")
