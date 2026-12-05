@@ -55,6 +55,7 @@ td select{min-height:40px;width:100%}
     <div style="display:flex;gap:8px;flex-wrap:wrap"><a href="/track">The Track</a><a href="/crossing">The Crossing</a><a href="/api/export.csv">Download CSV</a></div>
   </div>
   <div class="top"><span><span class="big" id="done">—</span> <span id="done-sub">of — quizzes done</span></span><span id="due" class="mut" style="color:#d7e3d9"></span></div>
+  <div id="fc" style="font-weight:600;color:var(--sign)"></div>
   <div class="jsrc" id="jsrc"></div>
   <div class="bar" id="allbar" aria-hidden="true"></div>
   <div class="key" id="key"></div>
@@ -194,6 +195,16 @@ async function feed() {
     const when = new Date(x.at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
     p.textContent = `${when} · ${x.by_name} set ${x.paper} “${x.quiz}” to ${S[x.new_status] || x.new_status}`; return p; }));
 }
+function fcText(f) {
+  if (!f) return '';
+  const d = (s) => new Date(s + 'T00:00').toLocaleDateString('en-NZ', {day: 'numeric', month: 'short'});
+  const need = f.needed_per_week != null ? `Wave 1 needs about ${Math.ceil(f.needed_per_week)} quizzes a week to be ready by 31 Jan (${f.w1_left} left).` : `Wave 1 was due 31 Jan: ${f.w1_left} still to move.`;
+  if (f.pace_per_week == null) return `${need} Pace shows after a few days of updates.`;
+  if (f.pace_per_week <= 0) return `No quizzes moved since ${d(f.since.slice(0, 10))}. ${need}`;
+  const late = Math.round((new Date(f.w1_finish + 'T00:00') - new Date('2027-01-31T00:00')) / 864e5);
+  return `At this pace (${Math.round(f.pace_per_week)} a week), Wave 1 is ready ${d(f.w1_finish)}: ` +
+    (late > 0 ? `${late} days after 31 Jan. ` : `${-late} days to spare. `) + need;
+}
 function parseCSV(t) {
   const rows = []; let row = [], f = '', q = false;
   for (let i = 0; i < t.length; i++) { const c = t[i];
@@ -223,6 +234,7 @@ async function load() {
   Q = await r.json();
   try { const pr = await fetch('/api/papers'); if (pr.ok) { const pj = await pr.json(); JM = pj.jira; J = {};
     pj.papers.forEach((p) => { if (p.jira) J[p.paper] = p.jira; });
+    $('fc').textContent = fcText(pj.forecast);
     if (pj.aoroa && pj.aoroa.checked_at) $('a-last').textContent = `Last checked ${new Date(pj.aoroa.checked_at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}: ${pj.aoroa.summary}.`;
     const when = JM.synced_at ? new Date(JM.synced_at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '';
     const warn = pj.papers.filter((p) => p.jira && p.jira.jira_category === 'Done' && (p.status.todo + p.status.doing + p.status.checking) > 0).length;

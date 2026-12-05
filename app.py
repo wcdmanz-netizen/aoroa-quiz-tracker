@@ -20,7 +20,7 @@ import os
 import sqlite3
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request, Response
@@ -88,6 +88,7 @@ def init_db():
         paper TEXT PRIMARY KEY, jira_key TEXT, jira_summary TEXT, jira_status TEXT, jira_category TEXT,
         assignee TEXT, reason TEXT, synced_at TEXT)""")
     run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
+    run("CREATE TABLE IF NOT EXISTS snapshots (at TEXT PRIMARY KEY, moved INTEGER, w1_moved INTEGER)")
     n = run("SELECT COUNT(*) AS n FROM quizzes", fetch=True)[0]["n"]
     if n == 0:
         seed()
@@ -135,6 +136,48 @@ def seed_jira():
     snap = _decrypt("jira_snapshot.enc")
     if snap:
         save_jira(snap["issues"], snap["taken"], "snapshot")
+
+
+MOVED = ("checking", "done", "middle")          # in Aoroa (or deliberately left in Moodle) as far as students go
+W1_DUE = datetime(2027, 1, 31, 23, 59, tzinfo=timezone.utc)
+
+
+def counts():
+    rows = run("SELECT status, wave FROM quizzes WHERE status != 'dropped'", fetch=True)
+    w1 = [r for r in rows if (r["wave"] or "").startswith("1.")]
+    return {"live": len(rows), "moved": sum(r["status"] in MOVED for r in rows),
+            "w1": len(w1), "w1_moved": sum(r["status"] in MOVED for r in w1)}
+
+
+def snapshot(reset: bool = False):
+    if reset:
+        run("DELETE FROM snapshots")
+    c = counts(); now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    run("INSERT INTO snapshots (at, moved, w1_moved) VALUES (%s,%s,%s) ON CONFLICT (at) DO NOTHING", [now, c["moved"], c["w1_moved"]])
+
+
+def forecast() -> dict:
+    """Pace from snapshots (the first Aoroa check is the baseline, so past work doesn't inflate it)."""
+    now = datetime.now(timezone.utc)
+    snaps = run("SELECT at, moved, w1_moved FROM snapshots ORDER BY at", fetch=True)
+    if not snaps or (now - datetime.fromisoformat(snaps[-1]["at"])).total_seconds() > 86400:
+        snapshot(); snaps = run("SELECT at, moved, w1_moved FROM snapshots ORDER BY at", fetch=True)
+    c = counts()
+    w1_left, left = c["w1"] - c["w1_moved"], c["live"] - c["moved"]
+    weeks_to_due = max(0.0, (W1_DUE - now).total_seconds() / 604800)
+    out = {**c, "w1_left": w1_left, "left": left, "weeks_to_w1": round(weeks_to_due, 1),
+           "needed_per_week": round(w1_left / weeks_to_due, 1) if weeks_to_due > 0 else None,
+           "pace_per_week": None, "w1_finish": None, "all_finish": None, "since": None}
+    recent = [s for s in snaps if (now - datetime.fromisoformat(s["at"])).days <= 28]
+    base = recent[0] if recent else snaps[0]
+    days = (now - datetime.fromisoformat(base["at"])).total_seconds() / 86400
+    if days >= 3:
+        pace = (c["moved"] - base["moved"]) / days * 7
+        out["pace_per_week"], out["since"] = round(pace, 1), base["at"]
+        if pace > 0:
+            out["w1_finish"] = (now + timedelta(weeks=w1_left / pace)).date().isoformat()
+            out["all_finish"] = (now + timedelta(weeks=left / pace)).date().isoformat()
+    return out
 
 
 _sync_lock = threading.Lock()
@@ -295,6 +338,8 @@ def aoroa_check(request: Request, body: dict = Body(...)):
             [(now, x["quiz_id"], x["status"], x["new_status"], by) for x in props], many=True)
         changed = len(props)
         summary = f"{len(m['found'])} found in Aoroa, {changed} moved forward"
+        first = not run("SELECT v FROM meta WHERE k='aoroa_checked_at'", fetch=True)
+        snapshot(reset=first)       # the first check records past work as the starting line, not as pace
         for k, v in (("aoroa_checked_at", now), ("aoroa_summary", summary)):
             run("DELETE FROM meta WHERE k=%s", [k]); run("INSERT INTO meta (k, v) VALUES (%s,%s)", [k, v])
     return {"offerings": m["offerings"], "found": len(m["found"]), "will_change": len(props), "changed": changed,
@@ -372,7 +417,7 @@ def papers(request: Request):
         p["jira"] = {k: j[k] for k in ("jira_key", "jira_summary", "jira_status", "jira_category", "assignee", "reason")} if j else None
         p["hours"] = round(p["hours"], 1)
     meta = {r["k"]: r["v"] for r in run("SELECT k, v FROM meta", fetch=True)}
-    return {"aoroa": {"checked_at": meta.get("aoroa_checked_at", ""), "summary": meta.get("aoroa_summary", "")},
+    return {"forecast": forecast(), "aoroa": {"checked_at": meta.get("aoroa_checked_at", ""), "summary": meta.get("aoroa_summary", "")},
             "papers": sorted(out.values(), key=lambda x: (x["first_needed"] or "9", x["paper"])),
             "jira": {"mode": meta.get("jira_mode", "none"), "synced_at": meta.get("jira_synced_at", ""),
                      "site": jira_sync.JIRA_SITE}}

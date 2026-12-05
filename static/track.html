@@ -85,6 +85,7 @@ button[aria-pressed=true]{background:var(--sign);color:#1b2a22;border-color:var(
     <div class="row"><span>Next hut</span><b id="h-next">—</b></div>
     <div class="row"><span>Quizzes done</span><b id="h-done">—</b></div>
     <div class="bar" id="h-bar" aria-hidden="true"></div>
+    <div id="h-fc" style="margin-top:8px;font-size:14px;color:var(--sign);font-weight:600"></div>
     <div class="src" id="h-src"></div>
     <details>
       <summary>How to read it</summary>
@@ -402,7 +403,7 @@ async function load() {
   // HUD totals
   const tot = {}; STAT.forEach((k) => tot[k] = papers.reduce((s, p) => s + (p.status[k] || 0), 0));
   const live = STAT.reduce((s, k) => s + tot[k], 0), done = tot.done + tot.middle;
-  $('h-done').textContent = `${nf.format(done)} of ${nf.format(live)}`; bar($('h-bar'), tot);
+  $('h-done').textContent = `${nf.format(done)} of ${nf.format(live)}`; $('h-fc').textContent = fcText(data.forecast); bar($('h-bar'), tot);
   const when = data.jira.synced_at ? new Date(data.jira.synced_at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '';
   const warns = camps.filter((c) => c.warn).length;
   $('h-src').textContent = (data.jira.mode === 'live' ? `Tents from Jira, read ${when}` : data.jira.mode === 'snapshot' ? `Tents from a Jira snapshot, ${when}` : 'Jira not linked yet')
@@ -410,6 +411,16 @@ async function load() {
   $('load').hidden = true;
 }
 
+function fcText(f) {
+  if (!f) return '';
+  const d = (s) => new Date(s + 'T00:00').toLocaleDateString('en-NZ', {day: 'numeric', month: 'short'});
+  const need = f.needed_per_week != null ? `Wave 1 needs about ${Math.ceil(f.needed_per_week)} quizzes a week to be ready by 31 Jan (${f.w1_left} left).` : `Wave 1 was due 31 Jan: ${f.w1_left} still to move.`;
+  if (f.pace_per_week == null) return `${need} Pace shows after a few days of updates.`;
+  if (f.pace_per_week <= 0) return `No quizzes moved since ${d(f.since.slice(0, 10))}. ${need}`;
+  const late = Math.round((new Date(f.w1_finish + 'T00:00') - new Date('2027-01-31T00:00')) / 864e5);
+  return `At this pace (${Math.round(f.pace_per_week)} a week), Wave 1 is ready ${d(f.w1_finish)}: ` +
+    (late > 0 ? `${late} days after 31 Jan. ` : `${-late} days to spare. `) + need;
+}
 // ------------------------------------------------------------------ loop
 const fwd = new THREE.Vector3(); let last = performance.now();
 function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
