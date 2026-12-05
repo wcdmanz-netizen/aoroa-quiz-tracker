@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en-NZ"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Quiz tracker</title>
+<style>
+/* A DOC-track-sign look shared with The Crossing: green header, sign yellow, paper-coloured work area */
+:root{--doc:#1f4a37;--doc2:#173a2b;--sign:#f2c230;--paper:#f6f1e3;--ink:#1b2a22;--mut:#5b6b60;--line:#d9d1bb;
+  --todo:#c9c3b0;--doing:#4f8fc0;--checking:#d9a441;--done:#3f8f5a;--middle:#8c6bb0;--dropped:#a8a8a8}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+header{background:var(--doc);color:var(--paper);padding:18px max(4vw,16px);display:grid;gap:10px}
+header h1{margin:0;color:var(--sign);font-size:clamp(24px,3vw,34px);line-height:1.1}
+.top{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;justify-content:space-between}
+.big{font-size:clamp(28px,4vw,40px);font-weight:700;line-height:1}
+.bar{display:flex;height:16px;border-radius:8px;overflow:hidden;background:#ffffff22}
+.bar span{height:100%}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}
+.key i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+header a,header button{color:var(--doc);background:var(--sign);border:0;border-radius:6px;padding:0 14px;min-height:44px;display:inline-flex;align-items:center;font:600 15px system-ui,sans-serif;text-decoration:none;cursor:pointer}
+main{display:grid;grid-template-columns:minmax(240px,340px) minmax(0,1fr);gap:20px;padding:20px max(4vw,16px);align-items:start}
+.panel{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px;display:grid;gap:10px}
+h2{margin:0;font-size:19px}
+label{display:grid;gap:3px;font-size:14px;color:var(--mut)}
+input,select,button.b{font:inherit;font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:#fff;color:var(--ink)}
+button.b{background:var(--doc);color:var(--paper);border:0;font-weight:600;cursor:pointer}
+:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+.papers{display:grid;gap:4px;max-height:62vh;overflow-y:auto}
+.paper{display:grid;gap:4px;text-align:left;width:100%;border:1px solid transparent;border-radius:6px;padding:8px;background:none;cursor:pointer;font:inherit;color:inherit}
+.paper:hover{background:#f3efe3}.paper[aria-current=true]{border-color:var(--doc);background:#eef4ef}
+.paper .row{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.paper .bar{height:6px;background:#ece6d6}
+.mut{color:var(--mut);font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td select{min-height:40px;width:100%}
+.tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:10px;background:#ece6d6}
+.tag.Hard{background:#f3d4ca}.tag.Medium{background:#f5e6c4}.tag.Easy{background:#dbe8df}
+.scroll{overflow-x:auto}
+.bulk{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.feed{display:grid;gap:6px;font-size:14px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px}
+@media (max-width:760px){main{grid-template-columns:1fr}.papers{max-height:40vh}
+  table.stack thead{display:none}table.stack tr{display:grid;grid-template-columns:1fr 1fr;padding:8px 0;border-bottom:1px solid var(--line)}
+  table.stack td{border:0;padding:2px 4px}table.stack td:first-child,table.stack td.sel{grid-column:1/-1}}
+</style></head><body>
+<header>
+  <div class="top">
+    <h1>Quiz migration tracker</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><a href="/crossing">The Crossing</a><a href="/api/export.csv">Download CSV</a></div>
+  </div>
+  <div class="top"><span><span class="big" id="done">—</span> <span id="done-sub">of — quizzes done</span></span><span id="due" class="mut" style="color:#d7e3d9"></span></div>
+  <div class="bar" id="allbar" aria-hidden="true"></div>
+  <div class="key" id="key"></div>
+</header>
+<main>
+  <section class="panel" aria-label="Papers">
+    <label for="me">Your name (saved with your changes)<input id="me" autocomplete="name" placeholder="e.g. Rhian"></label>
+    <label for="find">Find a paper or quiz<input id="find" type="search" placeholder="e.g. d2_Blood"></label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <label for="wave">Needed<select id="wave"><option value="">Any time</option></select></label>
+      <label for="st">Status<select id="st"><option value="">Any status</option></select></label>
+    </div>
+    <div class="papers" id="papers" role="list"></div>
+  </section>
+  <div style="display:grid;gap:20px">
+    <section class="panel" id="detail">
+      <h2 id="p-name">Pick a paper</h2>
+      <p class="mut" id="p-sub">Choose a paper on the left to see its quizzes and update them.</p>
+      <div class="bulk" id="bulk" hidden>
+        <label for="bulk-st">Set every quiz shown to<select id="bulk-st"></select></label>
+        <button class="b" id="bulk-go">Update all</button>
+      </div>
+      <div class="scroll"><table class="stack" id="tbl" hidden>
+        <thead><tr><th>Quiz</th><th>Needed by</th><th>Difficulty</th><th class="n">Questions</th><th class="n">Hours</th><th>Status</th></tr></thead>
+        <tbody id="rows"></tbody></table></div>
+    </section>
+    <section class="panel"><h2>Recent changes</h2><div class="feed" id="feed"><p class="mut">Nothing yet.</p></div></section>
+  </div>
+</main>
+<div id="toast" role="status" hidden></div>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const S = {todo: 'Not started', doing: 'Being moved', checking: 'Checking', done: 'Done in Aoroa', middle: 'Moodle-in-the-middle', dropped: 'Not needed'};
+const nf = new Intl.NumberFormat('en-NZ');
+let Q = [], sel = null;
+const store = {get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
+$('me').value = store.get('qt-name');
+$('me').addEventListener('change', () => store.set('qt-name', $('me').value.trim()));
+const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
+Object.entries(S).forEach(([k, v]) => { $('st').append(opt(k, v)); $('bulk-st').append(opt(k, v)); });
+$('bulk-st').value = 'done';
+const toast = (t) => { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => el.hidden = true, 2600); };
+const fmtD = (s) => s ? new Date(s + 'T00:00').toLocaleDateString('en-NZ', {day: 'numeric', month: 'short'}) : 'Not known';
+const qs = (q) => (+q.auto_qs || 0) + (+q.flagged_qs || 0) + (+q.manual_qs || 0) + (+q.untyped_qs || 0);
+
+function bar(el, list) {
+  el.replaceChildren(); const n = list.length || 1;
+  Object.keys(S).forEach((k) => { const c = list.filter((q) => q.status === k).length; if (!c) return;
+    const s = document.createElement('span'); s.style.width = (c / n * 100) + '%'; s.style.background = `var(--${k})`; s.title = `${S[k]}: ${c}`; el.append(s); });
+}
+function header() {
+  const live = Q.filter((q) => q.status !== 'dropped'), done = live.filter((q) => q.status === 'done' || q.status === 'middle').length;
+  $('done').textContent = nf.format(done); $('done-sub').textContent = `of ${nf.format(live.length)} quizzes done`;
+  const w1 = live.filter((q) => q.wave.startsWith('1.')), w1d = w1.filter((q) => q.status === 'done' || q.status === 'middle').length;
+  $('due').textContent = `Needed by 31 January: ${nf.format(w1d)} of ${nf.format(w1.length)} done`;
+  bar($('allbar'), Q); $('key').replaceChildren(...Object.entries(S).map(([k, v]) => { const s = document.createElement('span');
+    const i = document.createElement('i'); i.style.background = `var(--${k})`; s.append(i, `${v} ${nf.format(Q.filter((q) => q.status === k).length)}`); return s; }));
+}
+function papers() {
+  const f = $('find').value.trim().toLowerCase(), w = $('wave').value, st = $('st').value;
+  const hit = Q.filter((q) => (!w || q.wave === w) && (!st || q.status === st) && (!f || q.paper.toLowerCase().includes(f) || q.quiz.toLowerCase().includes(f)));
+  const g = new Map(); hit.forEach((q) => { if (!g.has(q.paper)) g.set(q.paper, []); g.get(q.paper).push(q); });
+  const box = $('papers'); box.replaceChildren();
+  if (!g.size) { const p = document.createElement('p'); p.className = 'mut'; p.textContent = 'No papers match.'; box.append(p); return; }
+  [...g].sort((a, b) => (a[1][0].needed_by || '9').localeCompare(b[1][0].needed_by || '9') || a[0].localeCompare(b[0])).forEach(([p, list]) => {
+    const all = Q.filter((q) => q.paper === p), d = all.filter((q) => q.status === 'done' || q.status === 'middle').length;
+    const b = document.createElement('button'); b.className = 'paper'; b.setAttribute('role', 'listitem');
+    b.setAttribute('aria-current', String(p === sel));
+    const r = document.createElement('span'); r.className = 'row'; const a = document.createElement('b'); a.textContent = p;
+    const c = document.createElement('span'); c.className = 'mut'; c.textContent = `${d} / ${all.length}`; r.append(a, c);
+    const br = document.createElement('span'); br.className = 'bar'; bar(br, all);
+    b.append(r, br); b.addEventListener('click', () => { sel = p; papers(); detail(); }); box.append(b);
+  });
+}
+function detail() {
+  if (!sel) return;
+  const f = $('find').value.trim().toLowerCase(), w = $('wave').value, st = $('st').value;
+  const list = Q.filter((q) => q.paper === sel && (!w || q.wave === w) && (!st || q.status === st) && (!f || q.paper.toLowerCase().includes(f) || q.quiz.toLowerCase().includes(f)));
+  $('p-name').textContent = sel;
+  $('p-sub').textContent = `${list.length} quiz${list.length === 1 ? '' : 'zes'} shown · about ${nf.format(Math.round(list.reduce((s, q) => s + (+q.hours || 0), 0)))} hours`;
+  $('bulk').hidden = !list.length; $('tbl').hidden = !list.length;
+  const tb = $('rows'); tb.replaceChildren();
+  list.forEach((q) => { const tr = document.createElement('tr');
+    const t1 = document.createElement('td'); const nm = document.createElement('div'); nm.textContent = q.quiz;
+    const sub = document.createElement('div'); sub.className = 'mut';
+    sub.textContent = [q.hard_types && 'Hard types: ' + q.hard_types, q.running_now === 'Yes' && 'Running in Moodle now', q.updated_by && `Last change: ${q.updated_by}`].filter(Boolean).join(' · ');
+    t1.append(nm, sub);
+    const t2 = document.createElement('td'); t2.textContent = fmtD(q.needed_by);
+    const t3 = document.createElement('td'); const tg = document.createElement('span'); tg.className = 'tag ' + q.difficulty; tg.textContent = q.difficulty; t3.append(tg);
+    const t4 = document.createElement('td'); t4.className = 'n'; t4.textContent = nf.format(qs(q)) + (+q.random_slots ? ` +${q.random_slots}` : '');
+    const t5 = document.createElement('td'); t5.className = 'n'; t5.textContent = (+q.hours).toFixed(1);
+    const t6 = document.createElement('td'); t6.className = 'sel'; const s = document.createElement('select'); s.setAttribute('aria-label', 'Status of ' + q.quiz);
+    Object.entries(S).forEach(([k, v]) => s.append(opt(k, v))); s.value = q.status;
+    s.addEventListener('change', () => save([q.quiz_id], s.value)); t6.append(s);
+    tr.append(t1, t2, t3, t4, t5, t6); tb.append(tr); });
+  $('bulk-go').onclick = () => save(list.map((q) => q.quiz_id), $('bulk-st').value);
+}
+async function save(ids, status) {
+  const by = $('me').value.trim(); if (!by) { toast('Type your name first, so the team knows who changed it.'); $('me').focus(); load(); return; }
+  store.set('qt-name', by);
+  const r = await fetch('/api/status', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({quiz_ids: ids, status, by})});
+  if (!r.ok) { toast(r.status === 401 ? 'Your session ended: reload and enter the team code.' : "That wasn't saved. Try again."); return; }
+  const j = await r.json(); toast(j.changed ? `Saved ${j.changed} change${j.changed === 1 ? '' : 's'}.` : 'Nothing to change.'); load();
+}
+async function feed() {
+  const r = await fetch('/api/history?limit=25'); if (!r.ok) return; const h = await r.json(); const box = $('feed');
+  if (!h.length) return; box.replaceChildren(...h.map((x) => { const p = document.createElement('div');
+    const when = new Date(x.at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
+    p.textContent = `${when} · ${x.by_name} set ${x.paper} “${x.quiz}” to ${S[x.new_status] || x.new_status}`; return p; }));
+}
+async function load() {
+  const r = await fetch('/api/quizzes'); if (r.status === 401) { location.reload(); return; }
+  Q = await r.json();
+  if ($('wave').options.length === 1) [...new Set(Q.map((q) => q.wave))].sort().forEach((w) => $('wave').append(opt(w, w.replace(/^\d\.\s*/, ''))));
+  header(); papers(); detail(); feed();
+}
+['find', 'wave', 'st'].forEach((id) => $(id).addEventListener('input', () => { papers(); detail(); }));
+load(); setInterval(() => { if (!document.hidden && document.activeElement?.tagName !== 'SELECT') load(); }, 60000);
+}
+</script>
+</body></html>

@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Crossing</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm field-guide, a little playful; plain words for non-technical readers
+   IDEA: a DOC track sign at a river crossing — Moodle bank to Aoroa bank
+   PICTURE: a braided river; every quiz a stone; fords are deadlines
+   COLOUR and TYPE: DOC green #1f4a37 panels, sign yellow #f2c230, river teal; Barlow Condensed signs, Barlow body
+   LAYOUT: river fills the screen; sign panel docks right (bottom on phones) */
+:root{color-scheme:dark;--doc:#1f4a37;--doc2:#173a2b;--sign:#f2c230;--paper:#f3ead2;--ink:#eef3ee;--mut:#b9c9bd;--easy:#9fb3a8;--med:#d9a441;--hard:#c75a3c;--unk:#9289c4}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#0e1d17;color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow:hidden}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) min(380px,36vw)}
+.stage{position:relative;overflow:hidden;background:linear-gradient(#24343c,#3e5a5c 55%,#2c4a3c)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.labels{position:absolute;inset:0;pointer-events:none}
+.lbl{position:absolute;transform:translate(-50%,-100%);font-family:'Barlow Condensed',sans-serif;white-space:nowrap;text-align:center}
+.lbl.ford{background:var(--doc);color:var(--paper);border:2px solid var(--paper);border-radius:4px;padding:3px 9px;font-size:15px;line-height:1.15;box-shadow:0 3px 0 #0006}
+.lbl.ford b{display:block;color:var(--sign);font-size:17px;font-weight:700}
+.lbl.bank{font-size:clamp(22px,3vw,38px);font-weight:700;letter-spacing:.02em;color:var(--paper);text-shadow:0 2px 6px #000a}
+.lbl.bank small{display:block;font-size:14px;font-weight:500;color:var(--mut)}
+.load{position:absolute;inset:0;display:grid;place-items:center;font-family:'Barlow Condensed',sans-serif;font-size:22px;color:var(--paper);background:#0e1d17cc}
+.cams{position:absolute;left:12px;bottom:12px;display:flex;gap:8px;flex-wrap:wrap}
+.cams button,.panel button{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 14px;border-radius:6px;border:2px solid var(--paper);background:var(--doc);color:var(--paper);cursor:pointer}
+.cams button:focus-visible,.panel button:focus-visible,.panel input:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+.card{position:absolute;right:12px;top:12px;width:min(320px,calc(100% - 24px));background:var(--paper);color:#1b2a22;border-radius:8px;padding:14px 16px;box-shadow:0 8px 24px #0008}
+.card h3{margin:0 0 4px;font:700 20px/1.15 'Barlow Condensed',sans-serif}
+.card dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:8px 0 0;font-size:14px}
+.card dt{color:#5b6b60}.card dd{margin:0}
+.card .x{position:absolute;top:6px;right:8px;background:none;border:0;font-size:22px;cursor:pointer;color:#1b2a22;min-width:44px;min-height:44px}
+</style>
+<div class="app">
+<div class="stage" id="stage">
+  <canvas id="gl" aria-label="A river with Moodle on the far bank and Aoroa on the near bank. Each stone is a quiz; stones cross as quizzes are moved." role="img"></canvas>
+  <div class="labels" id="labels"></div>
+  <div class="cams" role="group" aria-label="Camera views">
+    <button id="cam-next">Next ford</button><button id="cam-all">Whole river</button><button id="cam-top">From above</button>
+  </div>
+  <div class="card" id="card" hidden>
+    <button class="x" id="card-x" aria-label="Close">×</button>
+    <h3 id="c-quiz"></h3>
+    <div id="c-paper" style="font-size:14px;color:#5b6b60"></div>
+    <dl>
+      <dt>Needed by</dt><dd id="c-need"></dd>
+      <dt>Difficulty</dt><dd id="c-diff"></dd>
+      <dt>Questions</dt><dd id="c-qs"></dd>
+      <dt>Estimated work</dt><dd id="c-hrs"></dd>
+      <dt>Hard types</dt><dd id="c-hard"></dd>
+      <dt>Where it is</dt><dd id="c-where"></dd>
+    </dl>
+  </div>
+  <div class="load" id="load">Laying the stones…</div>
+</div>
+
+<style>
+.panel{background:var(--doc);border-left:4px solid var(--paper);overflow-y:auto;padding:20px 20px 28px;display:grid;gap:18px;align-content:start}
+.panel h1{font:700 34px/1.02 'Barlow Condensed',sans-serif;margin:0;color:var(--sign);text-wrap:balance}
+.panel h2{font:700 19px/1.1 'Barlow Condensed',sans-serif;margin:0 0 6px;color:var(--sign)}
+.panel p{margin:0;color:var(--ink)}
+.panel .mut{color:var(--mut);font-size:14px}
+.big{font:700 clamp(30px,4vw,44px)/1 'Barlow Condensed',sans-serif;color:var(--paper)}
+.sign{border:2px solid var(--paper);border-radius:6px;padding:12px 14px;background:var(--doc2);display:grid;gap:6px}
+.when{font:700 22px/1.1 'Barlow Condensed',sans-serif;color:var(--paper)}
+.panel input[type=range]{width:100%;accent-color:var(--sign);min-height:44px}
+.panel input[type=number]{width:100%;font:16px Barlow,sans-serif;padding:8px;border-radius:6px;border:2px solid var(--paper);background:var(--doc2);color:var(--ink)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.panel label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+.fords{display:grid;gap:8px}
+.frow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;font-size:14px}
+.frow .bar{grid-column:1/-1;height:10px;border-radius:5px;background:#ffffff22;overflow:hidden}
+.frow .bar i{display:block;height:100%;background:var(--sign)}
+.key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--mut)}
+.key i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:760px){
+  .app{grid-template-columns:1fr;grid-template-rows:minmax(0,58vh) minmax(0,1fr)}
+  .panel{border-left:0;border-top:4px solid var(--paper)}
+  .cams{bottom:8px;left:8px}.cams button{min-height:40px;padding:0 10px;font-size:14px}
+}
+</style>
+<aside class="panel" aria-label="What you're looking at">
+  <div>
+    <h1>The Crossing</h1>
+    <p class="mut">Every stone is a Moodle quiz crossing to Aoroa, placed by the team's real progress. Fords are deadlines; big stones are more work; colour shows how hard. Quizzes going via Moodle-in-the-middle sit on the island.</p>
+    <p style="margin-top:8px"><a href="/" style="color:var(--sign)">Open the tracker</a></p>
+  </div>
+  <div class="sign" aria-live="polite">
+    <span class="mut">On this date</span>
+    <span class="when" id="p-date">—</span>
+    <span class="big" id="p-across">—</span>
+    <span id="p-across-sub" class="mut">quizzes across</span>
+    <p id="p-ford1">—</p>
+  </div>
+  <div>
+    <h2>Move through time</h2>
+    <input id="t" type="range" min="0" max="390" value="0" step="1" aria-label="Date">
+    <div class="row"><button id="play">Play</button><button id="today">Back to today</button></div>
+    <p class="mut" style="margin-top:6px">Today shows real progress from the tracker. Move forward to forecast the rest: remaining stones cross in deadline order at the pace set below.</p>
+  </div>
+  <div>
+    <h2>The pace</h2>
+    <div class="grid2">
+      <label for="people">People on quizzes<input id="people" type="number" min="0" step="0.5" value="4"></label>
+      <label for="hours">Hours each a day<input id="hours" type="number" min="0" step="0.5" value="5"></label>
+    </div>
+    <p class="mut" style="margin-top:6px">Placeholder numbers: put in the real ones. Weekdays only, skipping 24 Dec – 5 Jan.</p>
+  </div>
+  <div>
+    <h2>The fords</h2>
+    <div class="fords" id="fords"></div>
+  </div>
+  <div>
+    <h2>Stone colours</h2>
+    <div class="key"><span><i style="background:var(--easy)"></i>Easy</span><span><i style="background:var(--med)"></i>Medium</span><span><i style="background:var(--hard)"></i>Hard</span><span><i style="background:var(--unk)"></i>Not known</span></div>
+  </div>
+  <p class="mut">From Kimberley's Moodle quiz list (4 Dec 2026) and the planner's estimates. Tap a stone to see the quiz. Drag to look around; pinch or scroll to zoom.</p>
+</aside>
+</div>
+
+<script src="/static/three.min.js"></script>
+<script src="/static/OrbitControls.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const FORDS = [
+  {w: '1. By 31 Jan', name: 'By 31 January', due: new Date(2027, 0, 31)},
+  {w: '2. Feb to early Mar', name: 'February to early March', due: new Date(2027, 2, 12)},
+  {w: '3. Rest of Semester 1', name: 'Rest of Semester 1', due: new Date(2027, 6, 1)},
+  {w: '4. Semester 2 onward', name: 'Semester 2 onward', due: new Date(2027, 11, 31)},
+  {w: '5. Timing not known yet', name: 'Timing not known yet', due: null}];
+const COL = {Easy: 0x9fb3a8, Medium: 0xd9a441, Hard: 0xc75a3c, Unknown: 0x9289c4};
+const ROWS = 6, SP = 1.25, GAP = 10, BANK = 14;
+const today = (() => { const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); })();
+const dayAt = (n) => { const d = new Date(today); d.setDate(d.getDate() + n); return d; };
+const fmtD = (d) => d.toLocaleDateString('en-NZ', {weekday: 'short', day: 'numeric', month: 'long', year: 'numeric'});
+const fmtS = (d) => d.toLocaleDateString('en-NZ', {day: 'numeric', month: 'short'});
+const nf = new Intl.NumberFormat('en-NZ');
+const shut = (d) => (d.getMonth() === 11 && d.getDate() >= 24) || (d.getMonth() === 0 && d.getDate() <= 5);
+const workday = (d) => d.getDay() > 0 && d.getDay() < 6 && !shut(d);
+const esc = (s) => String(s ?? '');
+
+let Q = [], fords = [], mesh, cur, target, state;
+
+// ---------- scene ----------
+const canvas = $('gl'), stage = $('stage');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2b4048);
+scene.fog = new THREE.Fog(0x2b4048, 90, 420);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 1200);
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.48; controls.minDistance = 12; controls.maxDistance = 520;
+scene.add(new THREE.HemisphereLight(0xdfeee8, 0x2d3b2a, 0.85));
+const sun = new THREE.DirectionalLight(0xfff1d6, 0.9); sun.position.set(-60, 90, -40); scene.add(sun);
+
+function buildWorld(len) {
+  const L = len + 120, cx = len / 2;
+  const mat = (c) => new THREE.MeshLambertMaterial({color: c, flatShading: true});
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(L, 140), mat(0x3d5e3f)); ground.rotation.x = -Math.PI / 2; ground.position.set(cx, -0.6, 0); scene.add(ground);
+  // far bank (Moodle): gravel; near bank (Aoroa): bush green
+  const far = new THREE.Mesh(new THREE.BoxGeometry(L, 1.2, 40), mat(0x8a8778)); far.position.set(cx, -0.2, -(BANK + 20)); scene.add(far);
+  const near = new THREE.Mesh(new THREE.BoxGeometry(L, 1.2, 40), mat(0x4f7a46)); near.position.set(cx, -0.2, BANK + 20); scene.add(near);
+  const wg = new THREE.PlaneGeometry(L, BANK * 2, Math.ceil(L / 6), 8); wg.rotateX(-Math.PI / 2);
+  const water = new THREE.Mesh(wg, new THREE.MeshLambertMaterial({color: 0x3f8c96, transparent: true, opacity: 0.88, flatShading: true}));
+  water.position.set(cx, -0.35, 0); scene.add(water);
+  const base = Float32Array.from(wg.attributes.position.array);
+  const isl = new THREE.Mesh(new THREE.BoxGeometry(len + 4, 0.5, 4.2), mat(0xa39d88)); isl.position.set(len / 2, -0.1, 0); scene.add(isl);
+  // hills behind Moodle
+  const hm = mat(0x31493c), sm = mat(0xdfe6e4);
+  for (let i = 0; i < 26; i++) { const h = 25 + Math.random() * 45, r = 18 + Math.random() * 22;
+    const c = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), hm); c.position.set(-40 + i * (L / 24), h / 2 - 1, -95 - Math.random() * 40); scene.add(c);
+    if (h > 55) { const s = new THREE.Mesh(new THREE.ConeGeometry(r * 0.32, h * 0.3, 6), sm); s.position.set(c.position.x, h - h * 0.15 - 1, c.position.z); scene.add(s); } }
+  // ford posts
+  const pm = mat(0x6b4b2e), sg = mat(0x1f4a37);
+  fords.forEach((f) => { const p = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6, 0.5), pm); p.position.set(f.cx, 3, -(BANK + ROWS * SP + 5)); scene.add(p);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(5, 2.2, 0.3), sg); b.position.set(f.cx, 6.2, -(BANK + ROWS * SP + 5)); scene.add(b); });
+  return (t) => { const a = wg.attributes.position;
+    for (let i = 0; i < a.count; i++) a.array[i * 3 + 1] = base[i * 3 + 1] + Math.sin(base[i * 3] * 0.15 + t * 1.3) * 0.12 + Math.cos(base[i * 3 + 2] * 0.4 + t) * 0.08;
+    a.needsUpdate = true; };
+}
+
+// ---------- layout ----------
+function layout() {
+  let x = 0;
+  fords = FORDS.map((f) => { const qs = Q.filter((q) => q.wave === f.w); const cols = Math.max(2, Math.ceil(qs.length / ROWS));
+    const o = {...f, qs, x0: x, cols, cx: x + (cols - 1) * SP / 2, hard: qs.filter((q) => q.difficulty === 'Hard').length,
+      hours: qs.reduce((s, q) => s + (+q.hours || 0), 0)}; x += cols * SP + GAP; return o; });
+  return x - GAP;
+}
+function slot(f, i, side) { // side -1 Moodle bank, +1 Aoroa bank
+  const c = Math.floor(i / ROWS), r = i % ROWS;
+  return [f.x0 + c * SP, side * (BANK + 1 + r * SP)];
+}
+
+// ---------- forecast ----------
+function forecast(daysAhead) {
+  const per = Math.max(0, +$('people').value || 0) * Math.max(0, +$('hours').value || 0);
+  let cap = 0; for (let n = 0; n <= daysAhead; n++) if (workday(dayAt(n))) cap += per;
+  const order = [...Q].sort((a, b) => a._fi - b._fi || (a.needed_by || '9').localeCompare(b.needed_by || '9') || a._i - b._i);
+  let used = 0; const st = new Map(); const LEFT = {todo: 1, doing: 0.6, checking: 0.25};
+  for (const q of order) {
+    if (q.status === 'done') { st.set(q, 'across'); continue; }
+    if (q.status === 'middle') { st.set(q, 'island'); continue; }
+    if (q.status === 'dropped') { st.set(q, 'gone'); continue; }
+    const h = (+q.hours || 0) * (LEFT[q.status] ?? 1);
+    if (daysAhead > 0 && used + h <= cap) { st.set(q, 'across'); used += h; }
+    else if (daysAhead > 0 && used < cap) { st.set(q, 'doing'); used = cap; }
+    else st.set(q, q.status === 'doing' ? 'doing' : q.status === 'checking' ? 'checking' : 'waiting'); }
+  return st;
+}
+function clearDate(fi) { // first day the whole ford is across, or null within ~2 years
+  const per = Math.max(0, +$('people').value || 0) * Math.max(0, +$('hours').value || 0); if (!per) return null;
+  const LEFT = {todo: 1, doing: 0.6, checking: 0.25};
+  const need = fords.slice(0, fi + 1).reduce((s, f) => s + f.qs.reduce((a, q) => a + (+q.hours || 0) * (LEFT[q.status] ?? 0), 0), 0); if (need <= 0) return today; let cap = 0;
+  for (let n = 0; n < 800; n++) { const d = dayAt(n); if (workday(d)) cap += per; if (cap >= need) return d; } return null;
+}
+
+// ---------- stones ----------
+const dummy = new THREE.Object3D();
+function makeStones() {
+  const g = new THREE.IcosahedronGeometry(0.5, 1);
+  const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * 0.55);
+  g.computeVertexNormals();
+  mesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({flatShading: true}), Q.length);
+  const avg = Q.reduce((s, q) => s + (+q.hours || 0), 0) / Q.length;
+  Q.forEach((q, i) => { q._s = Math.min(1.9, Math.max(0.55, Math.sqrt((+q.hours || avg) / avg))); q._rot = Math.random() * 6.28;
+    mesh.setColorAt(i, new THREE.Color(COL[q.difficulty] || COL.Unknown)); });
+  cur = new Float32Array(Q.length * 3); target = new Float32Array(Q.length * 3);
+  scene.add(mesh);
+}
+function place(daysAhead, instant) {
+  state = forecast(daysAhead);
+  fords.forEach((f) => { let w = 0, a = 0, d = 0, c = 0, isl = 0;
+    const river = (n, z0) => [f.x0 + Math.floor(n / 3) * SP, z0 + (n % 3) * SP];
+    f.qs.forEach((q) => { const s = state.get(q), i = q._i * 3; let p;
+      if (s === 'across') { const [x, z] = slot(f, a++, 1); p = [x, 0.45, z]; }
+      else if (s === 'doing') { const [x, z] = river(d++, -8); p = [x, 0.1, z]; }
+      else if (s === 'checking') { const [x, z] = river(c++, 4); p = [x, 0.1, z]; }
+      else if (s === 'island') { const [x, z] = river(isl++, -1.25); p = [x, 0.55, z]; }
+      else if (s === 'gone') { p = [f.cx, -6, 0]; }
+      else { const [x, z] = slot(f, w++, -1); p = [x, 0.45, z]; }
+      target.set(p, i); });
+    f.left = f.qs.filter((q) => !['across', 'island', 'gone'].includes(state.get(q))).length; });
+  if (instant) cur.set(target);
+  updatePanel(daysAhead);
+}
+function stepStones(k) {
+  for (let i = 0; i < Q.length; i++) { const q = Q[i];
+    for (let j = 0; j < 3; j++) cur[i * 3 + j] += (target[i * 3 + j] - cur[i * 3 + j]) * k;
+    dummy.position.set(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2]); dummy.rotation.set(0, q._rot, 0); dummy.scale.setScalar(q._s);
+    dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix); }
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+// ---------- labels & panel ----------
+const L = $('labels'); const labels = [];
+function addLabel(cls, html3d, pos) { const d = document.createElement('div'); d.className = 'lbl ' + cls; html3d(d); L.append(d); labels.push({d, pos}); return d; }
+function buildLabels(len) {
+  fords.forEach((f) => { f.lbl = addLabel('ford', (d) => { const b = document.createElement('b'); b.textContent = f.name;
+    const s = document.createElement('span'); d.append(b, s); f.lblS = s; }, new THREE.Vector3(f.cx, 8.2, -(BANK + ROWS * SP + 5))); });
+  addLabel('bank', (d) => { d.textContent = 'Moodle'; const s = document.createElement('small'); s.textContent = 'still to move'; d.append(s); }, new THREE.Vector3(fords[0].x0 - 9, 4, -(BANK + 4)));
+  addLabel('bank', (d) => { d.textContent = 'Aoroa'; const s = document.createElement('small'); s.textContent = 'moved across'; d.append(s); }, new THREE.Vector3(fords[0].x0 - 9, 4, BANK + 4));
+}
+const v = new THREE.Vector3();
+function drawLabels() { const w = stage.clientWidth, h = stage.clientHeight;
+  for (const l of labels) { v.copy(l.pos).project(camera); const vis = v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2;
+    l.d.hidden = !vis; if (vis) { l.d.style.left = ((v.x + 1) / 2 * w) + 'px'; l.d.style.top = ((1 - v.y) / 2 * h) + 'px'; } } }
+function updatePanel(daysAhead) {
+  const d = dayAt(daysAhead); $('p-date').textContent = daysAhead === 0 ? 'Today, ' + fmtS(d) : fmtD(d);
+  const across = [...state.values()].filter((s) => s === 'across' || s === 'island').length;
+  const live = [...state.values()].filter((s) => s !== 'gone').length;
+  $('p-across').textContent = `${nf.format(across)} of ${nf.format(live)}`;
+  $('p-across-sub').textContent = daysAhead === 0 ? 'quizzes across (real progress)' : 'quizzes across (forecast)';
+  const f1 = fords[0], cd = clearDate(0);
+  $('p-ford1').textContent = !cd ? 'At this pace the 31 January ford never clears. Add some people or hours.'
+    : cd <= f1.due ? `At this pace the 31 January ford is clear by ${fmtS(cd)}: in time.` : `At this pace the 31 January ford isn't clear until ${fmtS(cd)}: too late.`;
+  fords.forEach((f) => f.lblS.textContent = `${nf.format(f.left)} of ${nf.format(f.qs.length)} to cross`);
+  const box = $('fords'); box.replaceChildren();
+  fords.forEach((f, i) => { const r = document.createElement('div'); r.className = 'frow';
+    const a = document.createElement('span'); a.textContent = f.name;
+    const b = document.createElement('span'); b.className = 'mut';
+    const c = clearDate(i); b.textContent = f.due ? (c ? `clear ${fmtS(c)}` : 'not clear') + ` · due ${fmtS(f.due)}` : `${nf.format(f.qs.length)} quizzes`;
+    const bar = document.createElement('span'); bar.className = 'bar'; const fill = document.createElement('i');
+    fill.style.width = ((f.qs.length - f.left) / Math.max(1, f.qs.length) * 100) + '%'; bar.append(fill);
+    const sub = document.createElement('span'); sub.className = 'mut'; sub.style.gridColumn = '1/-1';
+    sub.textContent = `${nf.format(f.qs.length)} quizzes · ${nf.format(f.hard)} hard · about ${nf.format(Math.round(f.hours))} hours`;
+    r.append(a, b, bar, sub); box.append(r); });
+}
+
+// ---------- camera ----------
+let fly = null;
+function camTo(pos, look) { fly = {p0: camera.position.clone(), t0: controls.target.clone(), p1: new THREE.Vector3(...pos), t1: new THREE.Vector3(...look), k: 0}; }
+const camNext = () => { const f = fords.find((x) => x.left > 0) || fords[0]; camTo([f.cx - 10, 26, 46], [f.cx, 0, 0]); };
+const camAll = (len) => camTo([len / 2, 140, 190], [len / 2, 0, 0]);
+
+// ---------- picking ----------
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(); let down = null;
+canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  const r = canvas.getBoundingClientRect(); ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ptr, camera); const hit = ray.intersectObject(mesh)[0]; if (!hit) return;
+  const q = Q[hit.instanceId]; $('card').hidden = false;
+  $('c-quiz').textContent = esc(q.quiz); $('c-paper').textContent = esc(q.paper);
+  $('c-need').textContent = q.needed_by ? fmtS(new Date(q.needed_by + 'T00:00')) : 'Not known yet';
+  $('c-diff').textContent = esc(q.difficulty);
+  $('c-qs').textContent = `${nf.format((+q.auto_qs||0)+(+q.flagged_qs||0)+(+q.manual_qs||0)+(+q.untyped_qs||0))} questions` + ((+q.random_slots) ? `, ${q.random_slots} random slots` : '');
+  $('c-hrs').textContent = `about ${(+q.hours).toFixed(1)} hours (${(+q.hours_by_hand).toFixed(1)} by hand)`;
+  $('c-hard').textContent = esc(q.hard_types) || 'None';
+  const s = state.get(q); $('c-where').textContent = ({across: 'Across in Aoroa', doing: 'Being moved', checking: 'Being checked', island: 'Moodle-in-the-middle', gone: 'Not needed'})[s] || 'Still in Moodle';
+  if (q.updated_by) $('c-where').textContent += ` (last change: ${q.updated_by})`;
+});
+$('card-x').addEventListener('click', () => { $('card').hidden = true; });
+
+// ---------- run ----------
+let len = 0, wave = null, playing = false, lastT = 0;
+function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(stage);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame(t) {
+  requestAnimationFrame(frame); const s = t / 1000;
+  if (fly) { fly.k = Math.min(1, fly.k + (reduce ? 1 : 0.025)); const e = 1 - Math.pow(1 - fly.k, 3);
+    camera.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.t0, fly.t1, e); if (fly.k >= 1) fly = null; }
+  if (playing && s - lastT > 0.06) { lastT = s; const r = $('t'); if (+r.value >= +r.max) { playing = false; $('play').textContent = 'Play'; } else { r.value = String(+r.value + 2); place(+r.value); } }
+  if (wave && !reduce) wave(s);
+  if (mesh) stepStones(reduce ? 1 : 0.08);
+  controls.update(); renderer.render(scene, camera); drawLabels();
+}
+fetch('/api/quizzes').then((r) => { if (r.status === 401) { location.href = '/'; throw new Error('sign in'); } if (!r.ok) throw new Error(r.status); return r.json(); }).then((rows) => {
+  Q = rows.map((q, i) => ({...q, _i: i, _fi: FORDS.findIndex((f) => f.w === q.wave)}));
+  len = layout(); wave = buildWorld(len); makeStones(); buildLabels(len);
+  camera.position.set(fords[0].cx - 10, 26, 46); controls.target.set(fords[0].cx, 0, 0);
+  place(0, true); resize(); $('load').hidden = true; requestAnimationFrame(frame);
+}).catch((e) => { $('load').textContent = "The quiz list didn't load (" + e.message + ")."; });
+
+$('t').addEventListener('input', () => place(+$('t').value));
+['people', 'hours'].forEach((id) => $(id).addEventListener('input', () => place(+$('t').value)));
+$('play').addEventListener('click', () => { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; if (playing && +$('t').value >= +$('t').max) $('t').value = '0'; });
+$('today').addEventListener('click', () => { playing = false; $('play').textContent = 'Play'; $('t').value = '0'; place(0); });
+$('cam-next').addEventListener('click', camNext);
+$('cam-all').addEventListener('click', () => camAll(len));
+$('cam-top').addEventListener('click', () => camTo([len / 2, 260, 1], [len / 2, 0, 0]));
+}
+</script>
+</body>
+</html>

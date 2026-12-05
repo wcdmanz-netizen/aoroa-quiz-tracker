@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en-NZ"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Quiz tracker</title>
+<style>
+:root{--doc:#1f4a37;--sign:#f2c230;--paper:#f3ead2}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--doc);color:var(--paper);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+form{width:min(380px,90vw);display:grid;gap:12px;border:2px solid var(--paper);border-radius:8px;padding:24px;background:#173a2b}
+h1{margin:0;color:var(--sign);font-size:28px;line-height:1.1}
+input,button{font:inherit;font-size:16px;min-height:44px;border-radius:6px}
+input{padding:8px 10px;border:2px solid var(--paper);background:#0f2a1f;color:var(--paper)}
+button{border:0;background:var(--sign);color:#1b2a22;font-weight:700;cursor:pointer}
+input:focus-visible,button:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+#err{color:#ffb4a2;min-height:1.5em;margin:0}
+</style></head><body>
+<form id="f">
+  <h1>Quiz migration tracker</h1>
+  <p style="margin:0">Enter the team code to see and update progress.</p>
+  <label for="code">Team code</label>
+  <input id="code" autocomplete="off" required>
+  <button>Open the tracker</button>
+  <p id="err" role="alert"></p>
+</form>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await fetch('/login', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({code: document.getElementById('code').value})});
+  if (r.ok) location.reload(); else document.getElementById('err').textContent = "That code isn't right.";
+});
+</script>
+</body></html>
