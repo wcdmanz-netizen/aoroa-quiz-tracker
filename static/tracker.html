@@ -85,7 +85,7 @@ td select{min-height:40px;width:100%}
     </section>
     <section class="panel" id="aoroa"><h2>Check against Aoroa</h2>
       <p class="mut" id="a-last">Not checked yet.</p>
-      <p style="margin:6px 0">Find out which quizzes already exist in Aoroa. <a href="/aoroa-check.html">Download the Aoroa check page</a>, upload it to a sandbox course in Aoroa, and open it there. It reads Aoroa as you and updates this tracker. If it can't reach the tracker, upload its CSV here instead.</p>
+      <p style="margin:6px 0">Find out which quizzes already exist in Aoroa. <a href="/aoroa-check.html?auto=1">Download the automatic Aoroa check</a>, upload it to a sandbox course only you can see, and bookmark it. Each time you open it (at most every four hours) it reads Aoroa as you and updates this tracker by itself. There is also a <a href="/aoroa-check.html">manual version</a> that shows changes before saving. It reads Aoroa as you and updates this tracker. If it can't reach the tracker, upload its CSV here instead.</p>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
         <label for="a-file">CSV from the Aoroa check<input id="a-file" type="file" accept=".csv,text/csv"></label>
         <label for="a-st">Found quizzes become<select id="a-st"><option value="checking">Checking</option><option value="done">Done in Aoroa</option></select></label>
