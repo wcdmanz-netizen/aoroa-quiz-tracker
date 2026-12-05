@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aoroa quiz check</title>
+<style>
+/* Runs inside Aoroa (Brightspace) as an uploaded HTML file, in the viewer's own session. Read-only: GET calls only. */
+:root{--doc:#1f4a37;--sign:#f2c230;--paper:#f6f1e3;--ink:#1b2a22;--mut:#5b6b60;--line:#d9d1bb}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--doc);color:var(--paper);padding:16px 20px}
+header h1{margin:0;font-size:24px}
+header p{margin:4px 0 0;color:#d7e3d9}
+main{padding:16px 20px;display:grid;gap:16px;max-width:1100px}
+section{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+h2{margin:0 0 8px;font-size:18px}
+label{display:grid;gap:4px;font-weight:600;font-size:14px}
+input,select{font:inherit;padding:8px 10px;border:1px solid #b9b19a;border-radius:6px;min-height:44px;background:#fff;color:inherit}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end}
+button{font:600 15px system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:0;background:var(--doc);color:#fff;cursor:pointer}
+button.alt{background:none;color:var(--doc);border:2px solid var(--doc)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.mut{color:var(--mut);font-size:14px}
+.log{font:13px/1.45 ui-monospace,Menlo,monospace;background:#f3efe3;border-radius:6px;padding:8px 10px;max-height:180px;overflow:auto;white-space:pre-wrap}
+.big{font-size:28px;font-weight:700}
+.stats{display:flex;gap:24px;flex-wrap:wrap}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{max-height:340px;overflow:auto}
+.ok{color:#1d6b3a}.bad{color:#a8321d}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Aoroa quiz check</h1>
+  <p>Looks for medical papers' quizzes that already exist in Aoroa and tells the migration tracker. It only reads Aoroa, as you.</p>
+</header>
+<main>
+  <section>
+    <h2>1. Look in Aoroa</h2>
+    <div class="grid">
+      <label for="term">Course name or code contains<input id="term" value="2027"></label>
+      <label for="mode">Which courses<select id="mode">
+        <option value="search">Search all courses (needs admin-type access)</option>
+        <option value="mine">Only courses I'm enrolled in</option>
+      </select></label>
+      <label for="qcount">Count questions in each quiz<select id="qcount"><option value="1">Yes (slower, more accurate)</option><option value="0">No</option></select></label>
+    </div>
+    <div class="row"><button id="go">Look in Aoroa</button><button class="alt" id="csv" disabled>Download what was found (CSV)</button></div>
+    <p class="mut" id="sum"></p>
+    <div class="log" id="log" aria-live="polite">Ready.</div>
+  </section>
+
+  <section id="s2" hidden>
+    <h2>2. Update the tracker</h2>
+    <div class="grid">
+      <label for="code">Team code<input id="code" type="password" autocomplete="off"></label>
+      <label for="by">Your name<input id="by" autocomplete="name" placeholder="e.g. David"></label>
+      <label for="st">Quizzes found with questions become<select id="st">
+        <option value="checking">Checking (moved, still to check)</option>
+        <option value="done">Done in Aoroa</option>
+      </select></label>
+    </div>
+    <p class="mut">Quizzes that exist but have no questions yet become "Being moved". Nothing ever moves backwards, and Moodle-in-the-middle or Not needed are left alone.</p>
+    <div class="row"><button class="alt" id="preview">Show what would change</button><button id="apply" disabled>Update the tracker</button></div>
+    <div id="res" hidden style="margin-top:12px">
+      <div class="stats" id="stats"></div>
+      <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Paper</th><th>Tracker quiz</th><th>Found in Aoroa as</th><th class="n">Questions</th><th>Becomes</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <details style="margin-top:10px"><summary id="extra-s">Quizzes in Aoroa the tracker doesn't know</summary><div class="scroll"><table><tbody id="extra"></tbody></table></div></details>
+    </div>
+  </section>
+</main>
+<script>
+{
+const TARGETS = __TARGETS__;          // normalised course names the tracker cares about (filled in by the tracker)
+const TRACKER = __TRACKER__;
+const $ = (id) => document.getElementById(id);
+const log = (t) => { const l = $('log'); l.textContent += '\n' + t; l.scrollTop = l.scrollHeight; };
+const norm = (s) => (s || '').replace(/^\d{4}/, '').replace(/^[_ ]+|[_ ]+$/g, '').toLowerCase();
+const wanted = (code, name) => [code, name].some((raw) => { const n = norm(raw);
+  return TARGETS.some((t) => n === t || (n.startsWith(t) && '_- ('.includes(n.charAt(t.length)))); });
+const store = {get: (k) => { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} }};
+$('by').value = store.get('aqc-by');
+let ROWS = [], LP = '1.0', LE = '1.0';
+
+async function get(path) {
+  const r = await fetch(path, {credentials: 'same-origin', headers: {Accept: 'application/json'}});
+  if (!r.ok) { const e = new Error(`${r.status} on ${path.split('?')[0]}`); e.status = r.status; throw e; }
+  return r.json();
+}
+async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({length: Math.min(n, items.length)}, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } })); }
+
+async function versions() {
+  try { const v = await get('/d2l/api/versions/'); const pick = (c) => (v.find((x) => x.ProductCode === c) || {}).LatestVersion;
+    LP = pick('lp') || LP; LE = pick('le') || LE; } catch (e) { log('Could not read API versions, trying defaults: ' + e.message); }
+  log(`Brightspace API: lp ${LP}, le ${LE}`);
+}
+async function offeringType() {
+  try { const t = await get(`/d2l/api/lp/${LP}/outypes/`); const c = t.find((x) => /course offering/i.test(x.Name) || x.Code === 'Course Offering');
+    if (c) return c.Id; } catch {}
+  return 3;
+}
+async function findCourses(term, mode) {
+  const found = new Map(), type = await offeringType();
+  if (mode === 'search') {
+    for (const field of ['orgUnitName', 'orgUnitCode']) {
+      let bm = '', pages = 0;
+      do { const q = new URLSearchParams({orgUnitType: type, [field]: term}); if (bm) q.set('bookmark', bm);
+        const r = await get(`/d2l/api/lp/${LP}/orgstructure/?${q}`);
+        (r.Items || []).forEach((o) => found.set(String(o.Identifier), {id: String(o.Identifier), code: o.Code || '', name: o.Name || ''}));
+        bm = r.PagingInfo && r.PagingInfo.HasMoreItems ? r.PagingInfo.Bookmark : ''; pages++;
+      } while (bm && pages < 200);
+    }
+  } else {
+    let bm = '', pages = 0;
+    do { const q = new URLSearchParams({orgUnitTypeId: type}); if (bm) q.set('bookmark', bm);
+      const r = await get(`/d2l/api/lp/${LP}/enrollments/myenrollments/?${q}`);
+      (r.Items || []).forEach((e) => { const o = e.OrgUnit; if (!term || `${o.Code} ${o.Name}`.toLowerCase().includes(term.toLowerCase()))
+        found.set(String(o.Id), {id: String(o.Id), code: o.Code || '', name: o.Name || ''}); });
+      bm = r.PagingInfo && r.PagingInfo.HasMoreItems ? r.PagingInfo.Bookmark : ''; pages++;
+    } while (bm && pages < 200);
+  }
+  return [...found.values()];
+}
+async function quizzes(ou) {
+  const out = []; let url = `/d2l/api/le/${LE}/${ou}/quizzes/`, n = 0;
+  while (url && n++ < 50) { const r = await get(url); out.push(...(r.Objects || [])); url = r.Next ? new URL(r.Next, location.origin).pathname + new URL(r.Next, location.origin).search : ''; }
+  return out;
+}
+async function questionCount(ou, qid) {
+  let url = `/d2l/api/le/${LE}/${ou}/quizzes/${qid}/questions/`, n = 0, c = 0;
+  while (url && n++ < 50) { const r = await get(url); c += (r.Objects || []).length; url = r.Next ? new URL(r.Next, location.origin).pathname + new URL(r.Next, location.origin).search : ''; }
+  return c;
+}
+
+$('go').addEventListener('click', async () => {
+  const b = $('go'); b.disabled = true; $('csv').disabled = true; $('log').textContent = 'Starting…'; ROWS = [];
+  try {
+    await versions();
+    const term = $('term').value.trim(), mode = $('mode').value, count = $('qcount').value === '1';
+    let courses;
+    try { courses = await findCourses(term, mode); }
+    catch (e) { if (mode === 'search' && (e.status === 403 || e.status === 401)) { log("You can't search all courses, so using the courses you're enrolled in."); $('mode').value = 'mine'; courses = await findCourses(term, 'mine'); } else throw e; }
+    const keep = courses.filter((c) => wanted(c.code, c.name));
+    log(`${courses.length} courses found with "${term}", ${keep.length} are medical papers the tracker knows.`);
+    let done = 0, nq = 0, fails = 0;
+    await pool(keep, 4, async (c) => {
+      try { const qs = await quizzes(c.id);
+        await pool(qs, 3, async (q) => { let n = null; if (count) { try { n = await questionCount(c.id, q.QuizId); } catch { n = null; } }
+          ROWS.push({org_unit_id: c.id, offering_code: c.code, offering_name: c.name, quiz_id: q.QuizId, quiz_name: q.Name, questions: n, active: !!q.IsActive}); nq++; });
+      } catch (e) { fails++; log(`Couldn't read quizzes in ${c.code || c.name}: ${e.message}`); }
+      if (++done % 10 === 0 || done === keep.length) log(`Read ${done} of ${keep.length} courses, ${nq} quizzes so far`);
+    });
+    $('sum').textContent = `Found ${ROWS.length} quizzes in ${keep.length - fails} courses` + (fails ? ` (${fails} courses couldn't be read)` : '') + '.';
+    $('csv').disabled = !ROWS.length; $('s2').hidden = !ROWS.length;
+    if (!ROWS.length) log('No quizzes found. Try a different search, or the "Only courses I\'m enrolled in" option.');
+  } catch (e) { log('Stopped: ' + e.message); }
+  b.disabled = false;
+});
+
+$('csv').addEventListener('click', () => {
+  const cols = ['org_unit_id', 'offering_code', 'offering_name', 'quiz_id', 'quiz_name', 'questions', 'active'];
+  const q = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const csv = [cols.join(','), ...ROWS.map((r) => cols.map((c) => q(r[c])).join(','))].join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'})); a.download = 'aoroa-quizzes.csv'; a.click();
+});
+
+async function send(apply) {
+  const code = $('code').value.trim(), by = $('by').value.trim();
+  if (!code) { $('code').focus(); return null; }
+  store.set('aqc-by', by);
+  const r = await fetch(TRACKER + '/api/aoroa', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Team-Code': code},
+    body: JSON.stringify({rows: ROWS, status: $('st').value, by: by ? `${by} (Aoroa check)` : 'Aoroa check', apply})});
+  if (r.status === 401) { alert('That team code was not accepted.'); return null; }
+  if (!r.ok) throw new Error('Tracker said ' + r.status);
+  return r.json();
+}
+const NAMES = {doing: 'Being moved', checking: 'Checking', done: 'Done in Aoroa'};
+function show(j, applied) {
+  $('res').hidden = false;
+  const stat = (n, t) => { const d = document.createElement('div'); const b = document.createElement('div'); b.className = 'big'; b.textContent = n; d.append(b, t); return d; };
+  $('stats').replaceChildren(stat(j.found, 'tracker quizzes found in Aoroa'), stat(applied ? j.changed : j.will_change, applied ? 'updated in the tracker' : 'would move forward'),
+    stat(j.extra_count, 'in Aoroa but not in the tracker'));
+  if (j.close_names) $('stats').append(stat(j.close_names, 'matched on a close (not exact) name'));
+  $('rows').replaceChildren(...j.changes.map((x) => { const tr = document.createElement('tr');
+    [x.paper, x.quiz, x.aoroa_name + (x.how === 'close name' ? ' (close match)' : ''), x.questions == null ? '?' : x.questions, NAMES[x.new_status]].forEach((v, i) => {
+      const td = document.createElement('td'); td.textContent = v; if (i === 3) td.className = 'n'; tr.append(td); }); return tr; }));
+  $('extra-s').textContent = `Quizzes in Aoroa the tracker doesn't know (${j.extra_count})`;
+  $('extra').replaceChildren(...j.extra.map((x) => { const tr = document.createElement('tr'); [x.paper, x.aoroa_name].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); }); return tr; }));
+}
+$('preview').addEventListener('click', async () => {
+  try { const j = await send(false); if (!j) return; show(j, false); $('apply').disabled = !j.will_change; }
+  catch (e) { alert("Couldn't reach the tracker from Aoroa (" + e.message + '). Download the CSV and upload it on the tracker instead.'); }
+});
+$('apply').addEventListener('click', async () => {
+  $('apply').disabled = true;
+  try { const j = await send(true); if (!j) { $('apply').disabled = false; return; } show(j, true); log(`Tracker updated: ${j.changed} quizzes moved forward.`); }
+  catch (e) { alert("That didn't save (" + e.message + '). Try again, or use the CSV.'); $('apply').disabled = false; }
+});
+}
+</script>
+</body>
+</html>

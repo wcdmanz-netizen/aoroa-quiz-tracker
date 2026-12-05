@@ -406,7 +406,7 @@ async function load() {
   const when = data.jira.synced_at ? new Date(data.jira.synced_at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '';
   const warns = camps.filter((c) => c.warn).length;
   $('h-src').textContent = (data.jira.mode === 'live' ? `Tents from Jira, read ${when}` : data.jira.mode === 'snapshot' ? `Tents from a Jira snapshot, ${when}` : 'Jira not linked yet')
-    + ` · cairns from the tracker` + (warns ? ` · ${warns} red flag${warns === 1 ? '' : 's'}` : '');
+    + (data.aoroa && data.aoroa.checked_at ? ` · Aoroa checked ${new Date(data.aoroa.checked_at).toLocaleDateString('en-NZ', {day: 'numeric', month: 'short'})}` : ' · cairns from the tracker') + (warns ? ` · ${warns} red flag${warns === 1 ? '' : 's'}` : '');
   $('load').hidden = true;
 }
 

@@ -27,7 +27,9 @@ from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+import aoroa_match
 import jira_sync
+from fastapi.middleware.cors import CORSMiddleware
 
 HERE = Path(__file__).parent
 DB_URL = os.environ.get("DATABASE_URL", "sqlite:///tracker.db")
@@ -173,13 +175,19 @@ def authed(request: Request) -> bool:
     return bool(ts) and hmac.compare_digest(sig, sign(ts))
 
 
-def need_auth(request: Request):
+def need_auth(request: Request, header_ok: bool = False):
+    if header_ok and TEAM_CODE and hmac.compare_digest(request.headers.get("x-team-code", "").strip(), TEAM_CODE):
+        return
     if not authed(request):
         raise HTTPException(401, "Enter the team code first")
 
 
 # ---------------------------------------------------------------------------- app
 app = FastAPI(title="Aoroa quiz tracker", docs_url=None, redoc_url=None, openapi_url=None)
+AOROA_ORIGIN = os.environ.get("AOROA_ORIGIN", "https://aoroa.otago.ac.nz")
+# Only the Aoroa check page (running inside Aoroa) may call across sites, and only /api/aoroa.
+app.add_middleware(CORSMiddleware, allow_origins=[AOROA_ORIGIN], allow_methods=["POST"],
+                   allow_headers=["Content-Type", "X-Team-Code"], allow_credentials=False)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
 
@@ -262,6 +270,54 @@ def set_status(request: Request, body: dict = Body(...)):
     return {"changed": len(changed)}
 
 
+@app.post("/api/aoroa")
+def aoroa_check(request: Request, body: dict = Body(...)):
+    """Compare quizzes found in Aoroa with the tracker. apply=false previews; apply=true moves statuses forward."""
+    need_auth(request, header_ok=True)
+    rows = [r for r in (body.get("rows") or []) if isinstance(r, dict)][:20000]
+    target = body.get("status", "checking")
+    if target not in ("checking", "done"):
+        raise HTTPException(400, "Status must be checking or done")
+    by = str(body.get("by", "")).strip()[:60] or "Aoroa check"
+    quizzes = run("SELECT quiz_id, paper, quiz, status FROM quizzes", fetch=True)
+    jira = {r["paper"]: r for r in run("SELECT paper, jira_summary FROM papers_jira", fetch=True)}
+    m = aoroa_match.match(quizzes, jira, rows)
+    props = aoroa_match.proposals(m["found"], target)
+    changed = 0
+    if body.get("apply") and props:
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        for st in ("doing", "checking", "done"):
+            ids = [x["quiz_id"] for x in props if x["new_status"] == st]
+            for i in range(0, len(ids), 400):
+                part = ids[i:i + 400]; marks = ",".join(["%s"] * len(part))
+                run(f"UPDATE quizzes SET status=%s, updated_by=%s, updated_at=%s WHERE quiz_id IN ({marks})", [st, by, now, *part])
+        run("INSERT INTO history (at, quiz_id, old_status, new_status, by_name) VALUES (%s,%s,%s,%s,%s)",
+            [(now, x["quiz_id"], x["status"], x["new_status"], by) for x in props], many=True)
+        changed = len(props)
+        summary = f"{len(m['found'])} found in Aoroa, {changed} moved forward"
+        for k, v in (("aoroa_checked_at", now), ("aoroa_summary", summary)):
+            run("DELETE FROM meta WHERE k=%s", [k]); run("INSERT INTO meta (k, v) VALUES (%s,%s)", [k, v])
+    return {"offerings": m["offerings"], "found": len(m["found"]), "will_change": len(props), "changed": changed,
+            "by_status": {s: sum(1 for x in props if x["new_status"] == s) for s in ("doing", "checking", "done")},
+            "changes": props[:400], "extra": m["extra"][:300], "extra_count": len(m["extra"]),
+            "unmatched_offerings": m["unmatched_offerings"], "unmatched_offering_count": m["unmatched_offering_count"],
+            "close_names": sum(1 for x in m["found"] if x["how"] == "close name")}
+
+
+@app.get("/aoroa-check.html")
+def aoroa_page(request: Request):
+    """The Aoroa check page, filled in with the course names to look for. Upload it to a sandbox course in Aoroa."""
+    need_auth(request)
+    quizzes = run("SELECT DISTINCT paper FROM quizzes", fetch=True)
+    jira = {r["paper"]: r for r in run("SELECT paper, jira_summary FROM papers_jira", fetch=True)}
+    targets = sorted(aoroa_match.paper_targets([r["paper"] for r in quizzes], jira))
+    base = str(request.base_url).rstrip("/")
+    html = (HERE / "static" / "aoroa_check.html").read_text()
+    html = html.replace("__TARGETS__", json.dumps(targets)).replace("__TRACKER__", json.dumps(base))
+    return Response(html, media_type="text/html",
+                    headers={"Content-Disposition": 'attachment; filename="aoroa-quiz-check.html"'})
+
+
 @app.post("/api/note")
 def set_note(request: Request, body: dict = Body(...)):
     need_auth(request)
@@ -316,7 +372,8 @@ def papers(request: Request):
         p["jira"] = {k: j[k] for k in ("jira_key", "jira_summary", "jira_status", "jira_category", "assignee", "reason")} if j else None
         p["hours"] = round(p["hours"], 1)
     meta = {r["k"]: r["v"] for r in run("SELECT k, v FROM meta", fetch=True)}
-    return {"papers": sorted(out.values(), key=lambda x: (x["first_needed"] or "9", x["paper"])),
+    return {"aoroa": {"checked_at": meta.get("aoroa_checked_at", ""), "summary": meta.get("aoroa_summary", "")},
+            "papers": sorted(out.values(), key=lambda x: (x["first_needed"] or "9", x["paper"])),
             "jira": {"mode": meta.get("jira_mode", "none"), "synced_at": meta.get("jira_synced_at", ""),
                      "site": jira_sync.JIRA_SITE}}
 

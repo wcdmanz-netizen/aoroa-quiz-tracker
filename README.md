@@ -36,3 +36,12 @@ Paper status comes from LMSUP issues labelled MedMoodle. The app only ever sends
 Until a key is set it shows an encrypted snapshot (`seed/jira_snapshot.enc`). To make it live, set
 `JIRA_EMAIL` and `JIRA_TOKEN` (a read-only API token) in Render; it then refreshes at most every 15 minutes.
 `JIRA_JQL` overrides the search. Matching rules live in `jira_sync.py`.
+
+## Aoroa check (what already exists in Aoroa)
+
+`/aoroa-check.html` downloads a page to upload to a sandbox course in Aoroa. Opened there, it runs in the
+viewer's own Brightspace session and makes GET calls only: it finds the 2027 offerings for the tracker's
+papers, lists their quizzes (and question counts), then sends that list to `/api/aoroa` with the team code.
+Matched quizzes move forward only (Not started -> Being moved if empty, otherwise Checking or Done).
+Cross-site calls are allowed from `AOROA_ORIGIN` (default https://aoroa.otago.ac.nz) to `/api/aoroa` only.
+If Aoroa blocks the call, download the CSV and upload it in the tracker's "Check against Aoroa" panel.

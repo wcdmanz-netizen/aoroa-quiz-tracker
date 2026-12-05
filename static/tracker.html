@@ -82,6 +82,16 @@ td select{min-height:40px;width:100%}
         <thead><tr><th>Quiz</th><th>Needed by</th><th>Difficulty</th><th class="n">Questions</th><th class="n">Hours</th><th>Status</th></tr></thead>
         <tbody id="rows"></tbody></table></div>
     </section>
+    <section class="panel" id="aoroa"><h2>Check against Aoroa</h2>
+      <p class="mut" id="a-last">Not checked yet.</p>
+      <p style="margin:6px 0">Find out which quizzes already exist in Aoroa. <a href="/aoroa-check.html">Download the Aoroa check page</a>, upload it to a sandbox course in Aoroa, and open it there. It reads Aoroa as you and updates this tracker. If it can't reach the tracker, upload its CSV here instead.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <label for="a-file">CSV from the Aoroa check<input id="a-file" type="file" accept=".csv,text/csv"></label>
+        <label for="a-st">Found quizzes become<select id="a-st"><option value="checking">Checking</option><option value="done">Done in Aoroa</option></select></label>
+      </div>
+      <p id="a-res" class="mut" hidden></p>
+      <button class="b" id="a-go" hidden>Update the tracker</button>
+    </section>
     <section class="panel"><h2>Recent changes</h2><div class="feed" id="feed"><p class="mut">Nothing yet.</p></div></section>
   </div>
 </main>
@@ -184,11 +194,36 @@ async function feed() {
     const when = new Date(x.at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
     p.textContent = `${when} · ${x.by_name} set ${x.paper} “${x.quiz}” to ${S[x.new_status] || x.new_status}`; return p; }));
 }
+function parseCSV(t) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"' && t[i + 1] === '"') { f += '"'; i++; } else if (c === '"') q = false; else f += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; } else f += c; }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const [h, ...b] = rows; return b.filter((r) => r.length > 1).map((r) => Object.fromEntries(h.map((k, i) => [k.trim(), r[i]])))
+    .map((r) => ({...r, questions: r.questions === '' || r.questions == null ? null : +r.questions}));
+}
+let AROWS = [];
+async function aoroa(apply) {
+  const by = $('me').value.trim(); if (apply && !by) { toast('Type your name first.'); $('me').focus(); return; }
+  const r = await fetch('/api/aoroa', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({rows: AROWS, status: $('a-st').value, by: `${by || 'Someone'} (Aoroa check)`, apply})});
+  if (!r.ok) { toast("That didn't work. Check it's the CSV from the Aoroa check page."); return; }
+  const j = await r.json(), el = $('a-res'); el.hidden = false;
+  el.textContent = apply ? `Done: ${j.changed} quizzes moved forward.` :
+    `${AROWS.length} quizzes in the file, ${j.found} matched to the tracker` + (j.close_names ? ` (${j.close_names} on a close name)` : '') +
+    `. ${j.will_change} would move forward: ${j.by_status.done} done, ${j.by_status.checking} checking, ${j.by_status.doing} being moved. ${j.extra_count} in Aoroa aren't in the tracker.`;
+  $('a-go').hidden = apply || !j.will_change; if (apply) load();
+}
+$('a-file').addEventListener('change', async (e) => { const f = e.target.files[0]; if (!f) return; AROWS = parseCSV(await f.text()); aoroa(false); });
+$('a-st').addEventListener('change', () => { if (AROWS.length) aoroa(false); });
+$('a-go').addEventListener('click', () => aoroa(true));
 async function load() {
   const r = await fetch('/api/quizzes'); if (r.status === 401) { location.reload(); return; }
   Q = await r.json();
   try { const pr = await fetch('/api/papers'); if (pr.ok) { const pj = await pr.json(); JM = pj.jira; J = {};
     pj.papers.forEach((p) => { if (p.jira) J[p.paper] = p.jira; });
+    if (pj.aoroa && pj.aoroa.checked_at) $('a-last').textContent = `Last checked ${new Date(pj.aoroa.checked_at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}: ${pj.aoroa.summary}.`;
     const when = JM.synced_at ? new Date(JM.synced_at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '';
     const warn = pj.papers.filter((p) => p.jira && p.jira.jira_category === 'Done' && (p.status.todo + p.status.doing + p.status.checking) > 0).length;
     $('jsrc').textContent = (JM.mode === 'live' ? `Jira paper status: live, read ${when}` : JM.mode === 'snapshot' ? `Jira paper status: snapshot from ${when} (read-only)` : 'Jira not linked yet')
