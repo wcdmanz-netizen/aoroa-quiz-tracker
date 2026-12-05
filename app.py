@@ -18,6 +18,7 @@ import io
 import json
 import os
 import sqlite3
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +26,8 @@ from pathlib import Path
 from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+
+import jira_sync
 
 HERE = Path(__file__).parent
 DB_URL = os.environ.get("DATABASE_URL", "sqlite:///tracker.db")
@@ -79,9 +82,15 @@ def init_db():
         status TEXT DEFAULT 'todo', updated_by TEXT DEFAULT '', updated_at TEXT DEFAULT '', note TEXT DEFAULT '')""")
     run("""CREATE TABLE IF NOT EXISTS history (
         at TEXT, quiz_id TEXT, old_status TEXT, new_status TEXT, by_name TEXT)""")
+    run("""CREATE TABLE IF NOT EXISTS papers_jira (
+        paper TEXT PRIMARY KEY, jira_key TEXT, jira_summary TEXT, jira_status TEXT, jira_category TEXT,
+        assignee TEXT, reason TEXT, synced_at TEXT)""")
+    run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
     n = run("SELECT COUNT(*) AS n FROM quizzes", fetch=True)[0]["n"]
     if n == 0:
         seed()
+    if run("SELECT COUNT(*) AS n FROM papers_jira", fetch=True)[0]["n"] == 0:
+        seed_jira()
 
 
 def seed():
@@ -96,6 +105,59 @@ def seed():
     run(f"INSERT INTO quizzes ({','.join(cols)}) VALUES ({','.join(['%s'] * len(cols))})",
         [tuple(r.get(c) for c in cols) for r in rows], many=True)
     print(f"Seeded {len(rows)} quizzes", flush=True)
+
+
+def _decrypt(name: str):
+    enc = HERE / "seed" / name
+    if not enc.exists() or not SEED_KEY:
+        return None
+    from cryptography.fernet import Fernet
+    return json.loads(Fernet(SEED_KEY.encode()).decrypt(enc.read_bytes()))
+
+
+def save_jira(issues: list[dict], when: str, mode: str):
+    papers = [r["paper"] for r in run("SELECT DISTINCT paper FROM quizzes", fetch=True)]
+    matched = jira_sync.match(papers, issues)
+    run("DELETE FROM papers_jira")
+    run("""INSERT INTO papers_jira (paper, jira_key, jira_summary, jira_status, jira_category, assignee, reason, synced_at)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+        [(p, m["key"], m["summary"], m["status"], m["category"], m["assignee"], m["reason"], when)
+         for p, m in matched.items()], many=True)
+    for k, v in (("jira_mode", mode), ("jira_synced_at", when), ("jira_issue_count", str(len(issues)))):
+        run("DELETE FROM meta WHERE k=%s", [k])
+        run("INSERT INTO meta (k, v) VALUES (%s,%s)", [k, v])
+    print(f"Jira {mode}: {len(matched)} of {len(papers)} papers linked", flush=True)
+
+
+def seed_jira():
+    snap = _decrypt("jira_snapshot.enc")
+    if snap:
+        save_jira(snap["issues"], snap["taken"], "snapshot")
+
+
+_sync_lock = threading.Lock()
+
+
+def maybe_sync_jira(force: bool = False):
+    """Read-only refresh from Jira at most every 15 minutes, in the background."""
+    if not (jira_sync.JIRA_EMAIL and jira_sync.JIRA_TOKEN):
+        return
+    meta = {r["k"]: r["v"] for r in run("SELECT k, v FROM meta", fetch=True)}
+    last = meta.get("jira_synced_at", "") if meta.get("jira_mode") == "live" else ""
+    if not force and last and (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds() < 900:
+        return
+    if not _sync_lock.acquire(blocking=False):
+        return
+
+    def work():
+        try:
+            issues = jira_sync.fetch_issues()
+            save_jira(issues, datetime.now(timezone.utc).isoformat(timespec="seconds"), "live")
+        except Exception as e:
+            print(f"Jira sync failed: {e}", flush=True)
+        finally:
+            _sync_lock.release()
+    threading.Thread(target=work, daemon=True).start()
 
 
 # ---------------------------------------------------------------------------- auth
@@ -126,6 +188,7 @@ def _startup():
     for attempt in range(10):
         try:
             init_db()
+            maybe_sync_jira(force=True)
             return
         except Exception as e:  # database may still be waking up
             print(f"DB not ready ({e}); retrying", flush=True)
@@ -225,6 +288,37 @@ def export(request: Request):
         w.writerows(rows)
     return StreamingResponse(iter(["﻿" + buf.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": "attachment; filename=quiz-progress.csv"})
+
+
+@app.get("/track")
+def track(request: Request):
+    return page("track.html") if authed(request) else RedirectResponse("/")
+
+
+@app.get("/api/papers")
+def papers(request: Request):
+    need_auth(request)
+    maybe_sync_jira()
+    qs = run("SELECT paper, status, wave, needed_by, hours FROM quizzes", fetch=True)
+    jira = {r["paper"]: r for r in run("SELECT * FROM papers_jira", fetch=True)}
+    out = {}
+    for q in qs:
+        p = out.setdefault(q["paper"], {"paper": q["paper"], "quizzes": 0, "hours": 0.0, "first_needed": "",
+                                        "waves": {}, "status": {k: 0 for k in STATUSES}})
+        p["quizzes"] += 1
+        p["hours"] += float(q["hours"] or 0)
+        p["status"][q["status"]] = p["status"].get(q["status"], 0) + 1
+        p["waves"][q["wave"]] = p["waves"].get(q["wave"], 0) + 1
+        if q["needed_by"] and (not p["first_needed"] or q["needed_by"] < p["first_needed"]):
+            p["first_needed"] = q["needed_by"]
+    for p in out.values():
+        j = jira.get(p["paper"])
+        p["jira"] = {k: j[k] for k in ("jira_key", "jira_summary", "jira_status", "jira_category", "assignee", "reason")} if j else None
+        p["hours"] = round(p["hours"], 1)
+    meta = {r["k"]: r["v"] for r in run("SELECT k, v FROM meta", fetch=True)}
+    return {"papers": sorted(out.values(), key=lambda x: (x["first_needed"] or "9", x["paper"])),
+            "jira": {"mode": meta.get("jira_mode", "none"), "synced_at": meta.get("jira_synced_at", ""),
+                     "site": jira_sync.JIRA_SITE}}
 
 
 @app.get("/api/statuses")

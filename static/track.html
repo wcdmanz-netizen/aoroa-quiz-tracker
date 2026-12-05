@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Track</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm field-guide, a bit playful; plain words for people who don't live in Jira
+   IDEA: a Great Walk from today (trailhead) to the end of 2027 (summit). Distance is time.
+   PICTURE: every paper is a campsite beside the track at its first need-by date; its tent is
+   coloured by the paper's Jira status and its cairn has one stone per quiz, coloured by tracker status.
+   Huts are the deadlines. Papers with no known date wait in the Fog Flats.
+   COLOUR and TYPE: DOC green panels, sign yellow, hut red; Barlow Condensed signs, Barlow body */
+:root{color-scheme:dark;--doc:#1f4a37;--doc2:#173a2b;--sign:#f2c230;--paper:#f3ead2;--ink:#eef3ee;--mut:#b9c9bd;
+  --todo:#8c939b;--doing:#e8913a;--checking:#f2c230;--done:#3fae6a;--middle:#9a7fd1}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#0e1d17;color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow:hidden;
+  -webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+.labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lbl{position:absolute;left:0;top:0;transform:translate(-50%,-100%);font-family:'Barlow Condensed',sans-serif;white-space:nowrap;text-align:center;will-change:transform}
+.lbl.hut{background:var(--doc);color:var(--paper);border:2px solid var(--paper);border-radius:4px;padding:3px 10px;font-size:15px;line-height:1.15;box-shadow:0 3px 0 #0006}
+.lbl.hut b{display:block;color:var(--sign);font-size:18px}
+.lbl.camp{font-size:14px;color:#fff;text-shadow:0 1px 3px #000,0 0 8px #000a;font-weight:500}
+.lbl.camp.warn{color:#ffb4a1}
+.lbl.flag{background:var(--sign);color:#1b2a22;border-radius:4px;padding:2px 9px;font-size:16px;font-weight:700;box-shadow:0 3px 0 #0006}
+.lbl.big{font-size:clamp(20px,2.6vw,32px);font-weight:700;color:var(--paper);text-shadow:0 2px 8px #000}
+.lbl.big small{display:block;font-size:14px;font-weight:500;color:var(--mut)}
+.hud{position:fixed;left:max(12px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));width:min(340px,calc(100vw - 24px));
+  background:#1f4a37ee;border:2px solid var(--paper);border-radius:8px;padding:12px 14px;box-shadow:0 6px 20px #0007}
+.hud h1{margin:0;font:700 26px/1 'Barlow Condensed',sans-serif;color:var(--sign);letter-spacing:.02em}
+.hud .row{display:flex;justify-content:space-between;gap:10px;font-size:15px;margin-top:6px}
+.hud .row span:first-child{color:var(--mut)}
+.hud .bar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:#0003;margin-top:8px}
+.hud .bar span{display:block;height:100%}
+.hud .src{font-size:13px;color:var(--mut);margin-top:6px}
+.hud details{margin-top:6px;font-size:14px}
+.hud summary{cursor:pointer;color:var(--paper);font-weight:600;min-height:32px;display:flex;align-items:center}
+.key{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;align-items:center;margin-top:4px}
+.key i{display:inline-block;width:14px;height:14px;border-radius:3px}
+.key i.st{border-radius:50%}
+.hud .hide{position:absolute;top:4px;right:6px;background:none;border:0;color:var(--paper);font-size:20px;min-width:40px;min-height:40px;cursor:pointer}
+.btns{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:60vw}
+button,.btn{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 14px;border-radius:6px;border:2px solid var(--paper);background:var(--doc);color:var(--paper);cursor:pointer;
+  display:inline-flex;align-items:center;text-decoration:none}
+button:focus-visible,a:focus-visible,canvas:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+button[aria-pressed=true]{background:var(--sign);color:#1b2a22;border-color:var(--sign)}
+.card{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));width:min(340px,calc(100vw - 24px));background:var(--paper);color:#1b2a22;
+  border-radius:8px;padding:14px 16px;box-shadow:0 8px 24px #0008;user-select:text;-webkit-user-select:text}
+.card h2{margin:0 36px 2px 0;font:700 22px/1.1 'Barlow Condensed',sans-serif}
+.card .sub{font-size:14px;color:#5b6b60}
+.card dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:10px 0 0;font-size:14px}
+.card dt{color:#5b6b60}.card dd{margin:0}
+.card .x{position:absolute;top:4px;right:4px;background:none;border:0;font-size:24px;color:#1b2a22;min-width:44px;justify-content:center}
+.card .bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:#ddd5bf;margin-top:10px}
+.card .bar span{display:block;height:100%}
+.card .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.card .btn{border-color:var(--doc)}
+.card .btn.alt{background:none;color:var(--doc)}
+.jira{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:10px;background:#e4e9f2;color:#253858}
+.jira.InProgress{background:#deebff;color:#0747a6}.jira.Done{background:#e3fcef;color:#006644}.jira.warn{background:#ffebe6;color:#bf2600}
+.pad{position:fixed;left:max(18px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));width:120px;height:120px;border-radius:50%;
+  background:#0005;border:2px solid #f3ead288;touch-action:none;display:none}
+.pad i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:#f3ead2cc}
+@media (pointer:coarse){.pad{display:block}.hud .kb{display:none}}
+@media (max-width:640px){.hud{padding:10px 12px}.hud h1{font-size:22px}.btns{max-width:calc(100vw - 160px)}.btns button{padding:0 10px;font-size:14px}}
+.load{position:fixed;inset:0;display:grid;place-items:center;font:500 22px 'Barlow Condensed',sans-serif;color:var(--paper);background:#0e1d17}
+.toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--sign);color:#1b2a22;font-weight:600;padding:6px 14px;border-radius:6px;box-shadow:0 4px 12px #0008}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" tabindex="0" role="img" aria-label="A walking track through a valley. The trailhead is today and the summit is the end of 2027. Each paper is a campsite beside the track at the date its first quiz is needed. Use the tracker for a list view."></canvas>
+<div class="labels" id="labels"></div>
+
+<section class="hud" id="hud" aria-label="Where we are">
+  <button class="hide" id="hud-x" aria-label="Fold this panel" aria-expanded="true">–</button>
+  <h1>The Track</h1>
+  <div id="hud-body">
+    <div class="row"><span>You're standing at</span><b id="h-date">—</b></div>
+    <div class="row"><span>Next hut</span><b id="h-next">—</b></div>
+    <div class="row"><span>Quizzes done</span><b id="h-done">—</b></div>
+    <div class="bar" id="h-bar" aria-hidden="true"></div>
+    <div class="src" id="h-src"></div>
+    <details>
+      <summary>How to read it</summary>
+      <p style="margin:4px 0">Walking forward is walking forward in time. Each tent is a paper, pitched at the date its first quiz is needed. Huts are deadlines.</p>
+      <div class="key">
+        <i style="background:#8993a4"></i><span>Tent: paper not started in Jira</span>
+        <i style="background:#3d7fe0"></i><span>Tent: paper in progress in Jira</span>
+        <i style="background:#3fae6a"></i><span>Tent: paper closed in Jira</span>
+        <i style="background:#e9e2cc"></i><span>Tent: paper not found in Jira</span>
+        <i style="background:#d9452b"></i><span>Red flag: closed in Jira, quizzes still to move</span>
+      </div>
+      <p style="margin:8px 0 2px">The cairn by each tent has one stone per quiz:</p>
+      <div class="key">
+        <i class="st" style="background:var(--todo)"></i><span>Not started</span>
+        <i class="st" style="background:var(--doing)"></i><span>Being moved</span>
+        <i class="st" style="background:var(--checking)"></i><span>Checking</span>
+        <i class="st" style="background:var(--done)"></i><span>Done in Aoroa</span>
+        <i class="st" style="background:var(--middle)"></i><span>Moodle-in-the-middle</span>
+      </div>
+      <p class="kb" style="margin:8px 0 0">Walk with W A S D or the arrow keys, drag to look around, hold Shift to hurry. Click a tent or cairn for details.</p>
+      <p style="margin:4px 0 0">On a phone: thumb pad bottom left to walk, drag anywhere else to look, tap a tent.</p>
+    </details>
+  </div>
+</section>
+
+<div class="card" id="card" hidden role="dialog" aria-labelledby="c-name">
+  <button class="x" id="card-x" aria-label="Close">×</button>
+  <h2 id="c-name"></h2>
+  <div class="sub" id="c-sub"></div>
+  <div id="c-jira" style="margin-top:8px"></div>
+  <div class="bar" id="c-bar" aria-hidden="true"></div>
+  <dl>
+    <dt>Quizzes</dt><dd id="c-qz"></dd>
+    <dt>First needed</dt><dd id="c-need"></dd>
+    <dt>Work left</dt><dd id="c-hrs"></dd>
+  </dl>
+  <div class="acts">
+    <a class="btn" id="c-open" href="/">Open in tracker</a>
+    <a class="btn alt" id="c-jl" target="_blank" rel="noopener" hidden>Open in Jira</a>
+  </div>
+</div>
+
+<div class="btns" role="group" aria-label="Get around">
+  <button id="b-hut">Next hut</button>
+  <button id="b-team">Where the team is</button>
+  <button id="b-fly" aria-pressed="false">Fly over</button>
+  <button id="b-home">Trailhead</button>
+  <a class="btn" href="/">List view</a>
+</div>
+<div class="pad" id="pad" aria-hidden="true"><i id="knob"></i></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="load" id="load">Lacing up boots…</div>
+
+<script src="/static/three.min.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const nf = new Intl.NumberFormat('en-NZ');
+const STAT = ['done', 'middle', 'checking', 'doing', 'todo'];          // bottom of the cairn to the top
+const STAT_NAME = {todo: 'Not started', doing: 'Being moved', checking: 'Checking', done: 'Done in Aoroa', middle: 'Moodle-in-the-middle'};
+const css = getComputedStyle(document.documentElement);
+const SC = Object.fromEntries(STAT.map((k) => [k, new THREE.Color(css.getPropertyValue('--' + k).trim())]));
+const TENT = {'To Do': new THREE.Color('#8993a4'), 'In Progress': new THREE.Color('#3d7fe0'), 'Done': new THREE.Color('#3fae6a'), none: new THREE.Color('#e9e2cc')};
+const DAY = 86400000;
+const today = new Date(); today.setHours(0, 0, 0, 0);
+const END = new Date(2027, 10, 30);                                   // summit: 30 Nov 2027
+const SPAN = (END - today) / DAY;
+const L = 720;                                                        // track length in metres
+const HUTS = [
+  {d: new Date(2027, 0, 31), t: '31 January', s: 'Wave 1 due'},
+  {d: new Date(2027, 1, 22), t: '22 February', s: 'Semester 1 starts'},
+  {d: new Date(2027, 6, 12), t: '12 July', s: 'Semester 2 starts'},
+];
+// Distance is time, eased a little so the busy summer months get more room to walk.
+const zOf = (d) => { const t = (d - today) / DAY; return t >= 0 ? -L * Math.pow(Math.min(t, SPAN) / SPAN, 0.72) : Math.min(-t * 0.6, 26); };
+const dOf = (z) => z >= 0 ? new Date(+today - (z / 0.6) * DAY) : new Date(+today + SPAN * Math.pow(Math.min(-z, L) / L, 1 / 0.72) * DAY);
+const fmt = (d) => d.toLocaleDateString('en-NZ', {day: 'numeric', month: 'short', year: 'numeric'});
+const fmtS = (s) => s ? fmt(new Date(s + 'T00:00')) : 'Not known yet';
+
+// ------------------------------------------------------------------ landscape
+const tx = (z) => 16 * Math.sin(z * 0.011) + 7 * Math.sin(z * 0.029 + 1.3);
+const FOG = {x: -78, z: -40, r: 34};
+const n2 = (x, z) => Math.sin(x * 0.07 + z * 0.05) * Math.cos(z * 0.06 - x * 0.03) + 0.5 * Math.sin(x * 0.17 - z * 0.13) + 0.25 * Math.sin(x * 0.41 + z * 0.37);
+function hAt(x, z) {
+  const d = Math.abs(x - tx(z));
+  let h = 26 * (1 - Math.exp(-((d / 48) ** 2))) + 0.0035 * d * d + n2(x, z) * (0.6 + d / 26);
+  if (z > 30) h += (z - 30) * 0.9;                                      // ridge behind the trailhead
+  if (z < -L) h += (-L - z) * 1.6;                                      // the summit climbs away
+  const fd = Math.hypot(x - FOG.x, z - FOG.z), w = Math.max(0, Math.min(1, (FOG.r + 14 - fd) / 18));
+  return h * (1 - w) + (1.2 + n2(x, z) * 0.3) * w;                     // the Fog Flats basin
+}
+
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const SKY = new THREE.Color('#9fb7c2');
+scene.background = SKY; scene.fog = new THREE.Fog(SKY, 60, 320);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.2, 1400);
+camera.rotation.order = 'YXZ';
+scene.add(new THREE.HemisphereLight('#dfeaf0', '#4a5a3a', 0.7));
+const sun = new THREE.DirectionalLight('#fff2d8', 0.9); sun.position.set(-120, 200, 80); scene.add(sun);
+
+{ // terrain
+  const W = 300, D = L + 220, g = new THREE.PlaneGeometry(W, D, 150, Math.round(D / 2.4));
+  g.rotateX(-Math.PI / 2); g.translate(0, 0, -L / 2 + 30);
+  const p = g.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color();
+  const grass = new THREE.Color('#6f8a4c'), tussock = new THREE.Color('#b59a5a'), rock = new THREE.Color('#7d7c76'), snow = new THREE.Color('#eef2f3'), flat = new THREE.Color('#8fa08a');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), h = hAt(x, z); p.setY(i, h);
+    if (h < 8) c.copy(grass).lerp(tussock, Math.max(0, h - 2) / 6); else if (h < 40) c.copy(tussock).lerp(rock, (h - 8) / 32); else c.copy(rock).lerp(snow, Math.min(1, (h - 40) / 30));
+    const fd = Math.hypot(x - FOG.x, z - FOG.z); if (fd < FOG.r + 6) c.lerp(flat, 0.6);
+    c.offsetHSL(0, 0, n2(x * 3, z * 3) * 0.02); c.toArray(col, i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
+  scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors: true})));
+}
+{ // the track itself: a gravel ribbon
+  const pts = [], col = '#a89a76';
+  for (let z = 28; z >= -L - 6; z -= 1.5) pts.push(z);
+  const pos = [], idx = [];
+  pts.forEach((z, i) => { const x = tx(z), dx = (tx(z - 0.5) - tx(z + 0.5)), nx = 1 / Math.hypot(1, dx), nzv = dx * nx;
+    for (const s of [-1.3, 1.3]) { const px = x + s * nx, pz = z - s * nzv; pos.push(px, hAt(px, pz) + 0.06, pz); }
+    if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: col, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})));
+  // a side path to the Fog Flats
+  const pos2 = [], idx2 = []; const sx = tx(-28), sz = -28;
+  for (let i = 0; i <= 30; i++) { const t = i / 30, x = sx + (FOG.x + 24 - sx) * t, z = sz + (FOG.z + 6 - sz) * t + Math.sin(t * 6) * 3;
+    pos2.push(x, hAt(x, z - 0.8) + 0.08, z - 0.8, x, hAt(x, z + 0.8) + 0.08, z + 0.8);
+    if (i) { const a = (i - 1) * 2; idx2.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+  const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(pos2, 3)); g2.setIndex(idx2); g2.computeVertexNormals();
+  scene.add(new THREE.Mesh(g2, new THREE.MeshLambertMaterial({color: '#a89a76', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2})));
+}
+{ // beech forest on the lower slopes, kept off the track and campsites
+  const N = 1800, g = new THREE.ConeGeometry(1.5, 5, 6); g.translate(0, 2.5, 0);
+  const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({color: '#2f4f2b'}), N);
+  const o = new THREE.Object3D(); let n = 0, seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < N * 4 && n < N; k++) {
+    const z = 40 - rnd() * (L + 120), side = rnd() < 0.5 ? -1 : 1, d = 30 + rnd() * 70, x = tx(z) + side * d, h = hAt(x, z);
+    if (h > 22 || Math.hypot(x - FOG.x, z - FOG.z) < FOG.r + 10) continue;
+    o.position.set(x, h - 0.3, z); const s = 0.7 + rnd() * 0.9; o.scale.set(s, s * (0.8 + rnd() * 0.6), s); o.updateMatrix(); m.setMatrixAt(n++, o.matrix);
+  }
+  m.count = n; scene.add(m);
+}
+{ // mist over the Fog Flats
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d');
+  const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(235,240,242,.85)'); gr.addColorStop(1, 'rgba(235,240,242,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const tex = new THREE.CanvasTexture(cv);
+  for (let i = 0; i < 26; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({map: tex, transparent: true, depthWrite: false, opacity: 0.55}));
+    const a = i * 2.39, r = Math.sqrt(i / 26) * FOG.r; s.position.set(FOG.x + Math.cos(a) * r, 3 + (i % 3) * 1.6, FOG.z + Math.sin(a) * r);
+    s.scale.set(26, 11, 1); scene.add(s); }
+}
+
+function hut(z, i) {
+  const x = tx(z) + (i % 2 ? -7 : 7), y = hAt(x, z), g = new THREE.Group();
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(5, 2.6, 3.6), new THREE.MeshLambertMaterial({color: '#efe6cf'})); walls.position.y = 1.3;
+  const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 3.2, 1.9, 4, 1), new THREE.MeshLambertMaterial({color: '#b23a2e'}));
+  roof.rotation.y = Math.PI / 4; roof.scale.set(1.15, 1, 0.85); roof.position.y = 3.5;
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1, 1.8, 0.1), new THREE.MeshLambertMaterial({color: '#5a3b26'})); door.position.set(0, 0.9, 1.82);
+  g.add(walls, roof, door); g.position.set(x, y - 0.2, z); g.lookAt(tx(z), y, z); scene.add(g);
+  return new THREE.Vector3(x, y + 5.6, z);
+}
+function pole(x, z, colour, h = 5) {
+  const y = hAt(x, z), g = new THREE.Group();
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, h, 6), new THREE.MeshLambertMaterial({color: '#e8e2d0'})); p.position.y = h / 2;
+  const f = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1), new THREE.MeshLambertMaterial({color: colour, side: THREE.DoubleSide})); f.position.set(0.8, h - 0.55, 0);
+  g.add(p, f); g.position.set(x, y, z); scene.add(g); return {g, top: new THREE.Vector3(x, y + h + 0.4, z)};
+}
+
+// ------------------------------------------------------------------ labels projected from 3D
+const labelsEl = $('labels'), fixed = [];
+function label(cls, html, pos, maxD = 9999) { const el = document.createElement('div'); el.className = 'lbl ' + cls; el.innerHTML = html; labelsEl.append(el); const o = {el, pos, maxD}; fixed.push(o); return o; }
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const v = new THREE.Vector3();
+function place(o, maxD = 9999) {
+  v.copy(o.pos); const dist = v.distanceTo(camera.position); v.project(camera);
+  if (v.z > 1 || dist > maxD || Math.abs(v.x) > 1.15 || Math.abs(v.y) > 1.15) { o.el.style.display = 'none'; return false; }
+  o.el.style.display = ''; o.el.style.transform = `translate(${(v.x + 1) / 2 * innerWidth}px,${(1 - v.y) / 2 * innerHeight}px) translate(-50%,-100%)`; return true;
+}
+
+// ------------------------------------------------------------------ state + walking
+const ahead = (z) => Math.atan2(-(tx(z - 12) - tx(z)), 12);
+const me = {x: tx(-2), z: -2, yaw: ahead(-2), pitch: -0.08, fly: 0, flyT: 0};
+const keys = new Set(); let pad = {x: 0, y: 0};
+let papers = [], camps = [], tentMesh, stoneMesh, stoneOwner = [], campLabels = [], hutZ = [], teamZ = null, teamFlag = null, jiraSite = '';
+addEventListener('keydown', (e) => { if (e.target.closest && e.target.closest('input,textarea,select')) return;
+  const k = e.key.toLowerCase(); if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'q', 'e'].includes(k)) { keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); }
+  if (k === 'escape') closeCard(); });
+addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+
+let drag = null;
+canvas.addEventListener('pointerdown', (e) => { canvas.focus({preventScroll: true}); drag = {id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now()}; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return;
+  me.yaw -= (e.clientX - drag.x) * 0.0042; me.pitch = Math.max(-1.35, Math.min(0.6, me.pitch - (e.clientY - drag.y) * 0.0036)); drag.x = e.clientX; drag.y = e.clientY; });
+canvas.addEventListener('pointerup', (e) => { if (!drag || e.pointerId !== drag.id) return;
+  if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8 && performance.now() - drag.t < 500) pick(e.clientX, e.clientY); drag = null; });
+canvas.addEventListener('pointercancel', () => drag = null);
+{ // thumb pad
+  const el = $('pad'), knob = $('knob'); let id = null;
+  const mv = (e) => { const r = el.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), m = Math.min(1, Math.hypot(dx, dy) / 50) / (Math.hypot(dx, dy) || 1);
+    pad = {x: dx * m, y: dy * m}; knob.style.transform = `translate(${pad.x * 34}px,${pad.y * 34}px)`; };
+  el.addEventListener('pointerdown', (e) => { id = e.pointerId; el.setPointerCapture(id); mv(e); });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === id) mv(e); });
+  const up = (e) => { if (e.pointerId !== id) return; id = null; pad = {x: 0, y: 0}; knob.style.transform = ''; };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
+
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pick(cx, cy) {
+  ndc.set(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects([tentMesh, stoneMesh].filter(Boolean), false);
+  if (!hits.length) { closeCard(); return; }
+  const h = hits[0]; const i = h.object === tentMesh ? h.instanceId : stoneOwner[h.instanceId];
+  if (i != null) openCard(camps[i]);
+}
+function bar(el, st) { el.replaceChildren(); const n = STAT.reduce((s, k) => s + (st[k] || 0), 0) || 1;
+  ['done', 'middle', 'checking', 'doing', 'todo'].forEach((k) => { if (!st[k]) return; const s = document.createElement('span'); s.style.width = st[k] / n * 100 + '%'; s.style.background = `var(--${k})`; s.title = `${STAT_NAME[k]}: ${st[k]}`; el.append(s); }); }
+function openCard(c) {
+  const p = c.p, st = p.status, live = STAT.reduce((s, k) => s + (st[k] || 0), 0), done = (st.done || 0) + (st.middle || 0);
+  $('c-name').textContent = p.paper;
+  $('c-sub').textContent = c.fog ? 'In the Fog Flats: no need-by date yet' : `Campsite on ${fmtS(p.first_needed)}`;
+  const jb = $('c-jira'); jb.replaceChildren();
+  if (p.jira) { const b = document.createElement('span'); b.className = 'jira ' + (c.warn ? 'warn' : p.jira.jira_category.replace(/\s/g, ''));
+    b.textContent = `${p.jira.jira_key} · ${p.jira.jira_status}`; jb.append(b);
+    const t = document.createElement('div'); t.className = 'sub'; t.textContent = p.jira.jira_summary + (p.jira.assignee ? ` · ${p.jira.assignee}` : ''); jb.append(t);
+    if (c.warn) { const w = document.createElement('div'); w.style.cssText = 'color:#bf2600;font-size:14px;font-weight:600;margin-top:4px'; w.textContent = 'Closed in Jira, but quizzes are still to move.'; jb.append(w); }
+    $('c-jl').hidden = false; $('c-jl').href = `${jiraSite}/browse/${p.jira.jira_key}`;
+  } else { const b = document.createElement('span'); b.className = 'jira'; b.textContent = 'Not found in Jira'; jb.append(b); $('c-jl').hidden = true; }
+  bar($('c-bar'), st);
+  $('c-qz').textContent = `${done} of ${live} done` + (st.dropped ? ` (${st.dropped} not needed)` : '');
+  $('c-need').textContent = fmtS(p.first_needed);
+  const left = live ? p.hours * (live - done) / live : 0;
+  $('c-hrs').textContent = left ? `About ${nf.format(Math.round(left))} hours` : 'Nothing left';
+  $('c-open').href = '/?paper=' + encodeURIComponent(p.paper);
+  $('card').hidden = false;
+}
+function closeCard() { $('card').hidden = true; }
+$('card-x').addEventListener('click', closeCard);
+
+function go(z) { me.x = tx(z); me.z = z; me.yaw = ahead(z); me.pitch = -0.1; }
+$('b-home').addEventListener('click', () => go(-2));
+$('b-hut').addEventListener('click', () => { const nxt = hutZ.find((z) => z < me.z - 12); if (nxt == null) { toast('No more huts: the summit is next.'); go(-L + 14); return; } go(nxt + 14); });
+$('b-team').addEventListener('click', () => { if (teamZ == null) { toast('Every quiz with a date is done. Ka pai!'); return; } go(teamZ + 14); });
+$('b-fly').addEventListener('click', (e) => { me.fly = me.fly ? 0 : 1; e.currentTarget.setAttribute('aria-pressed', String(!!me.fly)); if (me.fly) me.pitch = -0.75; else me.pitch = -0.08; });
+$('hud-x').addEventListener('click', (e) => { const b = $('hud-body'), open = b.hidden; b.hidden = !open; e.currentTarget.textContent = open ? '–' : '+'; e.currentTarget.setAttribute('aria-expanded', String(open)); });
+function toast(t) { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => el.hidden = true, 2600); }
+
+// ------------------------------------------------------------------ campsites from the API
+async function load() {
+  const r = await fetch('/api/papers'); if (r.status === 401) { location.href = '/'; return; }
+  const data = await r.json(); jiraSite = data.jira.site; papers = data.papers;
+  const sides = {'-1': [], '1': []}; const fog = [];
+  papers.forEach((p, i) => {
+    const live = STAT.reduce((s, k) => s + (p.status[k] || 0), 0); if (!live) return;
+    const open = (p.status.todo || 0) + (p.status.doing || 0) + (p.status.checking || 0);
+    const warn = !!(p.jira && p.jira.jira_category === 'Done' && open);
+    if (!p.first_needed) { fog.push({p, live, warn, fog: true}); return; }
+    const z0 = zOf(new Date(p.first_needed + 'T00:00')), side = i % 2 ? 1 : -1, list = sides[side];
+    // busy dates become a campground: four tents deep, then more rows either side of the date
+    const k = list.filter((c) => Math.abs(c.z0 - z0) < 7).length, lane = k % 4, row = Math.floor(k / 4);
+    const c = {p, live, warn, z0, z: z0 + (row % 2 ? 1 : -1) * Math.ceil(row / 2) * 6.5, lane, side, fog: false}; list.push(c);
+  });
+  camps = [...sides['-1'], ...sides['1']];
+  camps.forEach((c) => { c.x = tx(c.z) + c.side * (8 + c.lane * 7.5); });
+  fog.forEach((c, k) => { const a = k * 2.39996, r = 5 + Math.sqrt(k / Math.max(1, fog.length)) * (FOG.r - 8); c.x = FOG.x + Math.cos(a) * r; c.z = FOG.z + Math.sin(a) * r; });
+  camps.push(...fog);
+
+  // tents
+  const tg = new THREE.ConeGeometry(1.7, 2.1, 4, 1); tg.rotateY(Math.PI / 4); tg.translate(0, 1.05, 0);
+  tentMesh = new THREE.InstancedMesh(tg, new THREE.MeshLambertMaterial({color: '#ffffff'}), camps.length);
+  const o = new THREE.Object3D();
+  let stones = 0; camps.forEach((c) => stones += c.live);
+  const sg = new THREE.DodecahedronGeometry(0.26, 0);
+  stoneMesh = new THREE.InstancedMesh(sg, new THREE.MeshLambertMaterial({color: '#ffffff'}), Math.max(1, stones)); stoneOwner = [];
+  let si = 0;
+  camps.forEach((c, i) => {
+    const y = hAt(c.x, c.z); o.position.set(c.x, y - 0.05, c.z); o.rotation.set(0, Math.atan2(tx(c.z) - c.x, 0) + 0.3, 0); o.scale.set(1, 1, 1); o.updateMatrix();
+    tentMesh.setMatrixAt(i, o.matrix); tentMesh.setColorAt(i, c.p.jira ? (TENT[c.p.jira.jira_category] || TENT['To Do']) : TENT.none);
+    if (c.warn) pole(c.x + 1.6, c.z + 1.2, '#d9452b', 3.6);
+    // cairn: one stone per quiz, done at the bottom, still-to-do on top
+    const order = []; STAT.forEach((k) => { for (let n = 0; n < (c.p.status[k] || 0); n++) order.push(k); });
+    const toward = c.fog ? 1 : Math.sign(tx(c.z) - c.x) || 1, cx = c.x + toward * 2.6, cz = c.z + 1.4, cy = hAt(cx, cz);
+    let n = 0, cap = Math.max(1, Math.ceil(Math.sqrt(order.length) * 1.7));
+    for (let lay = 0; n < order.length; lay++, cap = Math.max(1, cap - 2)) {
+      const take = Math.min(cap, order.length - n), rr = take === 1 ? 0 : 0.12 + 0.085 * take;
+      for (let j = 0; j < take; j++, n++) {
+        const a = j / take * Math.PI * 2 + lay * 0.7;
+        o.position.set(cx + Math.cos(a) * rr, cy + 0.2 + lay * 0.36, cz + Math.sin(a) * rr); o.rotation.set(n * 1.3, n * 0.7, 0);
+        o.scale.setScalar(Math.max(0.6, 1 - lay * 0.03)); o.updateMatrix(); stoneMesh.setMatrixAt(si, o.matrix); stoneMesh.setColorAt(si, SC[order[n]]); stoneOwner[si] = i; si++;
+      }
+    }
+    c.lbl = {el: null, pos: new THREE.Vector3(c.x, y + 3.2, c.z)};
+  });
+  stoneMesh.count = si; tentMesh.instanceColor.needsUpdate = true; if (stoneMesh.instanceColor) stoneMesh.instanceColor.needsUpdate = true;
+  scene.add(tentMesh, stoneMesh);
+  // a pool of labels for the campsites nearest you
+  for (let k = 0; k < 14; k++) { const el = document.createElement('div'); el.className = 'lbl camp'; el.style.display = 'none'; labelsEl.append(el); campLabels.push(el); }
+
+  // huts, trailhead, summit, fog flats, team flag
+  HUTS.forEach((h, i) => { const z = zOf(h.d); hutZ.push(z); label('hut', `<b>${esc(h.t)}</b>${esc(h.s)}`, hut(z, i), 170); });
+  hutZ.sort((a, b) => b - a);
+  label('big', 'Trailhead<small>Today, ' + esc(fmt(today)) + '</small>', new THREE.Vector3(tx(2) + 5, hAt(tx(2) + 5, 2) + 4.5, 2));
+  label('big', 'Summit<small>End of the migration, ' + esc(fmt(END)) + '</small>', new THREE.Vector3(tx(-L), hAt(tx(-L), -L - 14) + 6, -L - 14), 200);
+  label('big', `Fog Flats<small>${fog.length} paper${fog.length === 1 ? '' : 's'}: dates not known yet</small>`, new THREE.Vector3(FOG.x, 10, FOG.z), 140);
+  { const sx = tx(-28) - 3; pole(sx, -26, '#f2c230', 2.6); label('hut', '<b>Fog Flats</b>this way', new THREE.Vector3(sx, hAt(sx, -26) + 3.4, -26)); }
+  // Where the team is: the earliest date that still has a quiz to move
+  const outstanding = camps.filter((c) => !c.fog && ((c.p.status.todo || 0) + (c.p.status.doing || 0) + (c.p.status.checking || 0)) > 0).sort((a, b) => b.z - a.z);
+  if (outstanding.length) { const c = outstanding[0]; teamZ = c.z; const fx = tx(teamZ) + 2.2;
+    teamFlag = pole(fx, teamZ, '#f2c230', 6.5);
+    const behind = new Date(c.p.first_needed + 'T00:00') < today;
+    label('flag', behind ? `Team is here: quizzes overdue since ${esc(fmtS(c.p.first_needed))}` : `Team is here: next quizzes needed ${esc(fmtS(c.p.first_needed))}`, teamFlag.top, 260); }
+
+  // HUD totals
+  const tot = {}; STAT.forEach((k) => tot[k] = papers.reduce((s, p) => s + (p.status[k] || 0), 0));
+  const live = STAT.reduce((s, k) => s + tot[k], 0), done = tot.done + tot.middle;
+  $('h-done').textContent = `${nf.format(done)} of ${nf.format(live)}`; bar($('h-bar'), tot);
+  const when = data.jira.synced_at ? new Date(data.jira.synced_at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '';
+  const warns = camps.filter((c) => c.warn).length;
+  $('h-src').textContent = (data.jira.mode === 'live' ? `Tents from Jira, read ${when}` : data.jira.mode === 'snapshot' ? `Tents from a Jira snapshot, ${when}` : 'Jira not linked yet')
+    + ` · cairns from the tracker` + (warns ? ` · ${warns} red flag${warns === 1 ? '' : 's'}` : '');
+  $('load').hidden = true;
+}
+
+// ------------------------------------------------------------------ loop
+const fwd = new THREE.Vector3(); let last = performance.now();
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const run = keys.has('shift') ? 2.4 : 1, sp = (me.fly ? 38 : 11) * run;
+  let f = 0, s = 0;
+  if (keys.has('w') || keys.has('arrowup')) f += 1; if (keys.has('s') || keys.has('arrowdown')) f -= 1;
+  if (keys.has('a')) s -= 1; if (keys.has('d')) s += 1;
+  if (keys.has('arrowleft') || keys.has('q')) me.yaw += 1.8 * dt; if (keys.has('arrowright') || keys.has('e')) me.yaw -= 1.8 * dt;
+  f -= pad.y; s += pad.x;
+  if (f || s) { const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw);
+    me.x += (-sy * f + cy * s) * sp * dt; me.z += (-cy * f - sy * s) * sp * dt;
+    me.z = Math.max(-L - 30, Math.min(34, me.z)); me.x = Math.max(-140, Math.min(140, me.x)); }
+  me.flyT += ((me.fly ? 1 : 0) - me.flyT) * Math.min(1, dt * 3);
+  const ground = hAt(me.x, me.z);
+  camera.position.set(me.x, ground + 1.7 + me.flyT * 150, me.z + me.flyT * 60);
+  camera.rotation.set(me.pitch, me.yaw, 0);
+  scene.fog.far = 320 + me.flyT * 700;
+  renderer.render(scene, camera);
+
+  fixed.forEach((o) => place(o, me.fly ? 9999 : o.maxD));
+  if (camps.length) { // nearest campsites get name labels
+    const near = camps.map((c) => [c, (c.x - camera.position.x) ** 2 + (c.z - camera.position.z) ** 2]).filter(([, d]) => d < (me.fly ? 0 : 1900)).sort((a, b) => a[1] - b[1]).slice(0, campLabels.length);
+    campLabels.forEach((el, k) => { const it = near[k]; if (!it) { el.style.display = 'none'; return; }
+      const c = it[0], txt = c.p.paper + (c.warn ? ' ⚑' : ''); if (el.textContent !== txt) el.textContent = txt; el.className = 'lbl camp' + (c.warn ? ' warn' : '');
+      place({el, pos: c.lbl.pos}); });
+  }
+  const d = dOf(me.z); $('h-date').textContent = Math.abs(me.x - FOG.x) < FOG.r + 10 && Math.abs(me.z - FOG.z) < FOG.r + 10 ? 'Fog Flats' : fmt(d);
+  const nh = HUTS.map((h) => h.d).filter((x) => x > d)[0];
+  $('h-next').textContent = nh ? `${HUTS.find((h) => h.d === nh).s}, ${Math.ceil((nh - d) / DAY)} days on` : 'Summit ahead';
+  requestAnimationFrame(frame);
+}
+load().catch((e) => { $('load').textContent = "Couldn't load the track. Reload to try again."; console.error(e); });
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

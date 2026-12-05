@@ -41,6 +41,10 @@ td select{min-height:40px;width:100%}
 .bulk{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
 .feed{display:grid;gap:6px;font-size:14px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px}
+.jira{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;padding:1px 7px;border-radius:10px;background:#e4e9f2;color:#253858;white-space:nowrap}
+.jira.InProgress{background:#deebff;color:#0747a6}.jira.Done{background:#e3fcef;color:#006644}.jira.warn{background:#ffebe6;color:#bf2600}
+.jira.none{background:#eee8d8;color:var(--mut)}a.jira{text-decoration:none}a.jira:hover{text-decoration:underline}
+.jsrc{font-size:13px;color:#d7e3d9}
 @media (max-width:760px){main{grid-template-columns:1fr}.papers{max-height:40vh}
   table.stack thead{display:none}table.stack tr{display:grid;grid-template-columns:1fr 1fr;padding:8px 0;border-bottom:1px solid var(--line)}
   table.stack td{border:0;padding:2px 4px}table.stack td:first-child,table.stack td.sel{grid-column:1/-1}}
@@ -48,9 +52,10 @@ td select{min-height:40px;width:100%}
 <header>
   <div class="top">
     <h1>Quiz migration tracker</h1>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><a href="/crossing">The Crossing</a><a href="/api/export.csv">Download CSV</a></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><a href="/track">The Track</a><a href="/crossing">The Crossing</a><a href="/api/export.csv">Download CSV</a></div>
   </div>
   <div class="top"><span><span class="big" id="done">—</span> <span id="done-sub">of — quizzes done</span></span><span id="due" class="mut" style="color:#d7e3d9"></span></div>
+  <div class="jsrc" id="jsrc"></div>
   <div class="bar" id="allbar" aria-hidden="true"></div>
   <div class="key" id="key"></div>
 </header>
@@ -67,6 +72,7 @@ td select{min-height:40px;width:100%}
   <div style="display:grid;gap:20px">
     <section class="panel" id="detail">
       <h2 id="p-name">Pick a paper</h2>
+      <p id="p-jira" hidden></p>
       <p class="mut" id="p-sub">Choose a paper on the left to see its quizzes and update them.</p>
       <div class="bulk" id="bulk" hidden>
         <label for="bulk-st">Set every quiz shown to<select id="bulk-st"></select></label>
@@ -85,7 +91,7 @@ td select{min-height:40px;width:100%}
 const $ = (id) => document.getElementById(id);
 const S = {todo: 'Not started', doing: 'Being moved', checking: 'Checking', done: 'Done in Aoroa', middle: 'Moodle-in-the-middle', dropped: 'Not needed'};
 const nf = new Intl.NumberFormat('en-NZ');
-let Q = [], sel = null;
+let Q = [], sel = null, J = {}, JM = {};
 const store = {get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
 $('me').value = store.get('qt-name');
@@ -110,6 +116,19 @@ function header() {
   bar($('allbar'), Q); $('key').replaceChildren(...Object.entries(S).map(([k, v]) => { const s = document.createElement('span');
     const i = document.createElement('i'); i.style.background = `var(--${k})`; s.append(i, `${v} ${nf.format(Q.filter((q) => q.status === k).length)}`); return s; }));
 }
+const open = (q) => q.status !== 'done' && q.status !== 'middle' && q.status !== 'dropped';
+function badge(p, list) {
+  const j = J[p], left = list.filter(open).length;
+  const el = document.createElement(j ? 'a' : 'span');
+  if (!j) { el.className = 'jira none'; el.textContent = 'Not in Jira'; el.title = 'No LMSUP MedMoodle paper matched'; return el; }
+  el.href = `${JM.site}/browse/${j.jira_key}`; el.target = '_blank'; el.rel = 'noopener';
+  const warn = j.jira_category === 'Done' && left > 0;
+  el.className = 'jira ' + (warn ? 'warn' : j.jira_category.replace(/\s/g, ''));
+  el.textContent = `${j.jira_key} · ${j.jira_status}` + (warn ? ' · quizzes left' : '');
+  el.title = warn ? `Closed in Jira but ${left} quiz${left === 1 ? '' : 'zes'} still to move` : `Open ${j.jira_key} in Jira`;
+  el.addEventListener('click', (e) => e.stopPropagation());
+  return el;
+}
 function papers() {
   const f = $('find').value.trim().toLowerCase(), w = $('wave').value, st = $('st').value;
   const hit = Q.filter((q) => (!w || q.wave === w) && (!st || q.status === st) && (!f || q.paper.toLowerCase().includes(f) || q.quiz.toLowerCase().includes(f)));
@@ -123,7 +142,8 @@ function papers() {
     const r = document.createElement('span'); r.className = 'row'; const a = document.createElement('b'); a.textContent = p;
     const c = document.createElement('span'); c.className = 'mut'; c.textContent = `${d} / ${all.length}`; r.append(a, c);
     const br = document.createElement('span'); br.className = 'bar'; bar(br, all);
-    b.append(r, br); b.addEventListener('click', () => { sel = p; papers(); detail(); }); box.append(b);
+    const jr = document.createElement('span'); jr.append(badge(p, all));
+    b.append(r, jr, br); b.addEventListener('click', () => { sel = p; papers(); detail(); }); box.append(b);
   });
 }
 function detail() {
@@ -131,6 +151,8 @@ function detail() {
   const f = $('find').value.trim().toLowerCase(), w = $('wave').value, st = $('st').value;
   const list = Q.filter((q) => q.paper === sel && (!w || q.wave === w) && (!st || q.status === st) && (!f || q.paper.toLowerCase().includes(f) || q.quiz.toLowerCase().includes(f)));
   $('p-name').textContent = sel;
+  const pj = $('p-jira'), j = J[sel]; pj.hidden = false; pj.replaceChildren(badge(sel, Q.filter((q) => q.paper === sel)));
+  if (j) pj.append(` ${j.jira_summary}` + (j.assignee ? ` · Jira assignee: ${j.assignee}` : ''));
   $('p-sub').textContent = `${list.length} quiz${list.length === 1 ? '' : 'zes'} shown · about ${nf.format(Math.round(list.reduce((s, q) => s + (+q.hours || 0), 0)))} hours`;
   $('bulk').hidden = !list.length; $('tbl').hidden = !list.length;
   const tb = $('rows'); tb.replaceChildren();
@@ -165,7 +187,14 @@ async function feed() {
 async function load() {
   const r = await fetch('/api/quizzes'); if (r.status === 401) { location.reload(); return; }
   Q = await r.json();
+  try { const pr = await fetch('/api/papers'); if (pr.ok) { const pj = await pr.json(); JM = pj.jira; J = {};
+    pj.papers.forEach((p) => { if (p.jira) J[p.paper] = p.jira; });
+    const when = JM.synced_at ? new Date(JM.synced_at).toLocaleString('en-NZ', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '';
+    const warn = pj.papers.filter((p) => p.jira && p.jira.jira_category === 'Done' && (p.status.todo + p.status.doing + p.status.checking) > 0).length;
+    $('jsrc').textContent = (JM.mode === 'live' ? `Jira paper status: live, read ${when}` : JM.mode === 'snapshot' ? `Jira paper status: snapshot from ${when} (read-only)` : 'Jira not linked yet')
+      + (warn ? ` · ${warn} paper${warn === 1 ? '' : 's'} closed in Jira with quizzes still to move` : ''); } } catch {}
   if ($('wave').options.length === 1) [...new Set(Q.map((q) => q.wave))].sort().forEach((w) => $('wave').append(opt(w, w.replace(/^\d\.\s*/, ''))));
+  if (!sel) { const u = new URLSearchParams(location.search).get('paper'); if (u && Q.some((q) => q.paper === u)) sel = u; }
   header(); papers(); detail(); feed();
 }
 ['find', 'wave', 'st'].forEach((id) => $(id).addEventListener('input', () => { papers(); detail(); }));
