@@ -108,7 +108,9 @@ class Builder:
             n += 1
             cats.setdefault(cat or "General", []).append(q)
         quizzes = []
-        for ci, (cname, qs) in enumerate(cats.items(), 1):
+        # Chapter order, not Moodle's export order ("2." before "10.")
+        natural = lambda k: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", k)]
+        for ci, (cname, qs) in enumerate(sorted(cats.items(), key=lambda kv: natural(kv[0])), 1):
             if only and not cname.startswith(only):
                 continue
             items = []
