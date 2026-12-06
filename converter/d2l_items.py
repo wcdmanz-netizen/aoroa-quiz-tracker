@@ -3,12 +3,18 @@
 Moodle question types that Common Cartridge cannot carry -> Brightspace's own QTI dialect
 (the format Brightspace writes in its "Export as Brightspace Package" questiondb.xml).
 
+Like-for-like only. The Medical School decided migrated questions must not change type, because a
+different type assesses something different. Anything that can't come across unchanged is LEFT OUT and
+listed for an academic to review (D2LItems.left), never converted to a near type.
+
 Covers:
-    matching                      -> Matching (MAT)
-    ordering                      -> Ordering (ORD)
-    ddwtos, gapselect, multianswer -> Fill in the Blanks (FIB); students type the word instead of
-                                     dragging or picking it, so these are flagged for a check
-    calculated / calculatedsimple -> Arithmetic (2+2)
+    matching (no extra wrong answers) -> Matching (MAT)
+    ordering                          -> Ordering (ORD)
+    calculated / calculatedsimple     -> Arithmetic, only when it passes the checks in arithmetic()
+                                         (plain formula, private uniform datasets, simple tolerance)
+Left out for review:
+    ddwtos, gapselect, multianswer (cloze), calculatedmulti, matching with extra wrong answers,
+    calculated questions that fail a check
 
 The item markup mirrors a real export from otagotest (paper 25921, December 2026): see
 tests/d2l_export_reference.md. Reads and writes local files only.
@@ -17,14 +23,21 @@ tests/d2l_export_reference.md. Reads and writes local files only.
 """
 from __future__ import annotations
 
-import argparse, html, json, re, sys, zipfile
+import argparse, html, itertools, json, random, re, sys, zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from xml.sax.saxutils import escape as x, quoteattr as qa
 
 from cc_package import t, clean_cat
 
-D2L_TYPES = {"matching", "ordering", "ddwtos", "gapselect", "multianswer", "calculated", "calculatedsimple"}
+D2L_TYPES = {"matching", "ordering", "calculated", "calculatedsimple"}
+NO_MATCH = "no like-for-like question type in Aoroa quizzes: needs an academic to assess or rebuild"
+REVIEW_TYPES = {
+    "ddwtos": "drag and drop into text: " + NO_MATCH,
+    "gapselect": "select missing words: " + NO_MATCH,
+    "multianswer": "cloze (embedded answers): " + NO_MATCH,
+    "calculatedmulti": "calculated multichoice: " + NO_MATCH,
+}
 NS = 'xmlns:d2l_2p0="http://desire2learn.com/xsd/d2lcp_v2p0"'
 
 
@@ -56,8 +69,13 @@ class D2LItems:
     """Builds one Brightspace-native <item> per supported Moodle question. Unsupported -> None."""
 
     def __init__(self):
-        self.notes: list[tuple[str, str]] = []
+        self.notes: list[tuple[str, str]] = []           # brought across, but check this
+        self.left: list[tuple[str, str, str]] = []       # (name, Moodle type, reason): left out for review
         self.n = 0
+
+    def leave(self, q, reason):
+        self.left.append((self._name, q.get("type"), reason))
+        return None
 
     def html(self, el):
         # Images inside these types are not carried yet: flag them rather than break them.
@@ -68,13 +86,15 @@ class D2LItems:
 
     def item(self, q):
         typ = q.get("type")
-        if typ not in D2L_TYPES:
+        if typ not in D2L_TYPES and typ not in REVIEW_TYPES:
             return None
+        self._name = t(q, "name/text") or f"Question {self.n + 1}"
+        if typ in REVIEW_TYPES:
+            return self.leave(q, REVIEW_TYPES[typ])
         self.n += 1
-        self._name = t(q, "name/text") or f"Question {self.n}"
         p = f"QUES_M2A_{self.n}"
-        build = {"matching": self.matching, "ordering": self.ordering, "ddwtos": self.gaps, "gapselect": self.gaps,
-                 "multianswer": self.cloze, "calculated": self.arithmetic, "calculatedsimple": self.arithmetic}[typ]
+        build = {"matching": self.matching, "ordering": self.ordering,
+                 "calculated": self.arithmetic, "calculatedsimple": self.arithmetic}[typ]
         body = build(q, p)
         if body is None:
             return None
@@ -87,13 +107,14 @@ class D2LItems:
         subs = [(self.html(s), t(s, "answer/text")) for s in q.findall("subquestion")]
         lefts = [(l, r) for l, r in subs if plain(l)]
         if not lefts:
-            return None
-        # Only answers that belong to a left-hand item. Tested on otagotest (Dec 2026): a match with no choice
-        # pointing at it (a Moodle distractor) makes the import silently drop the whole question.
+            return self.leave(q, "no matching pairs found")
         rights = list(dict.fromkeys(r for _, r in lefts if r))
         extra = [r for l, r in subs if not plain(l) and r and r not in rights]
         if extra:
-            self.notes.append((self._name, "extra wrong answers left out (" + ", ".join(extra) + "): add them back as matches by hand if wanted"))
+            # Tested on otagotest (Dec 2026): a match with no choice pointing at it (a Moodle extra wrong answer)
+            # makes the import silently drop the whole question. Dropping them would change the difficulty.
+            return self.leave(q, "matching with extra wrong answers (" + ", ".join(extra) + "): Aoroa can't import them, "
+                                 "and leaving them out changes the question")
         rid = {r: f"{p}_M{i}" for i, r in enumerate(rights, 1)}
         labels = "".join(f'<response_label ident="{rid[r]}">{flow_mat(x_text(r))}</response_label>' for r in rights)
         shuffle = "no" if t(q, "shuffleanswers") in ("0", "false") else "yes"
@@ -118,7 +139,7 @@ class D2LItems:
     def ordering(self, q, p):
         items = [self.html(a) for a in q.findall("answer")]
         if len(items) < 2:
-            return None
+            return self.leave(q, "fewer than two items to order")
         if t(q, "selecttype") not in ("", "ALL") or t(q, "gradingtype") not in ("", "ABSOLUTE_POSITION", "ALL_OR_NOTHING"):
             self.notes.append((self._name, "Moodle used partial-subset or relative-position marking; Aoroa marks each item's position"))
         labels = "".join(f'<response_label ident="{p}_O{i}">{flow_mat(h)}</response_label>' for i, h in enumerate(items, 1))
@@ -140,111 +161,102 @@ class D2LItems:
                             f'<response_grp respident="{p}_O" rcardinality="Ordered"><render_choice shuffle="yes"><flow_label class="Block">{labels}</flow_label>'
                             f'</render_choice></response_grp></flow></presentation><resprocessing>{out}{conds}{tail}</resprocessing>')
 
-    # ---- Fill in the blanks (shared by drag-into-text, select-missing-words and cloze) ----
-    def fib(self, p, pieces, blanks, shares=None):
-        """pieces: [html, html, ...] (len = blanks + 1); blanks: [[(answer, weight%, case_sensitive)], ...]
-        shares: each blank's relative worth (Moodle cloze part weights); equal if not given.
-
-        Brightspace reads an answer's weight as a percentage of the WHOLE question, not of its blank
-        (verified Dec 2026: two blanks at 100% each scored 200%). So each blank's answers are scaled by
-        its share, and the shares add up to 100."""
-        shares = shares or [1] * len(blanks)
-        total = sum(shares) or len(blanks)
-        blanks = [[(v, w * s / total, cs) for v, w, cs in alts] for alts, s in zip(blanks, shares)]
-        flow, conds, outs = [], [], []
-        for i, alts in enumerate(blanks, 1):
-            if pieces[i - 1]:
-                flow.append(mat(pieces[i - 1]))
-            a = f"{p}_A{i}"
-            size = max(10, min(60, max((len(v) for v, _, _ in alts), default=10) + 5))
-            flow.append(f'<response_str ident="{a}_STR" rcardinality="Single"><render_fib rows="1" columns="{size}" prompt="Box" fibtype="String">'
-                        f'<response_label ident="{a}_ANS" /></render_fib></response_str>')
-            outs.append(f'<decvar vartype="Integer" minvalue="0" maxvalue="100" varname="Blank_{i}" />')
-            for v, w, cs in alts:
-                conds.append(f'<respcondition><conditionvar><varequal respident="{a}_ANS" case="{"yes" if cs else "no"}">{x(v)}</varequal></conditionvar>'
-                             f'<setvar action="Set">{w:.9f}</setvar></respcondition>')
-        if pieces[-1]:
-            flow.append(mat(pieces[-1]))
-        return "Fill in the Blanks", (f'<presentation><flow>{"".join(flow)}</flow></presentation>'
-                                      f'<resprocessing><outcomes>{"".join(outs)}</outcomes>{"".join(conds)}</resprocessing>')
-
-    def gaps(self, q, p):
-        qt = self.html(q.find("questiontext"))
-        opts = [t(o, "text") for o in (q.findall("dragbox") or q.findall("selectoption"))]
-        parts = re.split(r"\[\[(\d+)\]\]", qt)
-        pieces, blanks = parts[0::2], []
-        for n in parts[1::2]:
-            k = int(n) - 1
-            if not 0 <= k < len(opts):
-                return None
-            blanks.append([(plain(opts[k]), 100.0, False)])
-        if not blanks:
-            return None
-        self.notes.append((self._name, f"{q.get('type')} becomes fill in the blanks: students type each word instead of choosing it"))
-        return self.fib(p, pieces, blanks)
-
-    CLOZE = re.compile(r"\{(\d*):(SHORTANSWER|SA|MW|SHORTANSWER_C|SAC|MWC|NUMERICAL|NM|MULTICHOICE\w*|MC\w*|MULTIRESPONSE\w*|MR\w*):(.*?)(?<!\\)\}", re.S)
-
-    def cloze(self, q, p):
-        qt = self.html(q.find("questiontext"))
-        pieces, blanks, shares, last, mc = [], [], [], 0, False
-        for m in self.CLOZE.finditer(qt):
-            kind, spec = m.group(2), m.group(3)
-            if kind.startswith(("MULTIRESPONSE", "MR")):
-                return None
-            alts = []
-            for part in re.split(r"(?<!\\)~", spec):
-                fm = re.match(r"^(=|%-?\d+(?:\.\d+)?%)?(.*?)(?:(?<!\\)#.*)?$", part, re.S)
-                mark, val = fm.group(1) or "", fm.group(2).replace("\\", "")
-                w = 100.0 if mark == "=" else (float(mark.strip("%")) if mark else 0.0)
-                if kind in ("NUMERICAL", "NM"):
-                    val = val.split(":")[0]
-                if w > 0 and val.strip():
-                    alts.append((plain(val), w, kind in ("SHORTANSWER_C", "SAC", "MWC")))
-            if not alts:
-                return None
-            mc |= kind.startswith(("MULTICHOICE", "MC"))
-            pieces.append(qt[last:m.start()])
-            blanks.append(alts)
-            shares.append(int(m.group(1) or 1))
-            last = m.end()
-        if not blanks:
-            return None
-        pieces.append(qt[last:])
-        pieces = [re.sub(r"^\s*</p>|<p>\s*$", "", s) for s in pieces]
-        self.notes.append((self._name, "cloze becomes fill in the blanks" + (": drop-down parts become typed answers" if mc else "")
-                           + "; numeric tolerances are not carried"))
-        return self.fib(p, pieces, blanks, shares)
-
     # ---- Arithmetic: Moodle {a} placeholders are already Brightspace's syntax ----
+    # Aoroa draws fresh random values in min..max at each attempt; Moodle draws from a stored list of
+    # pre-generated values. That is the same question only when the values were plain random numbers in the
+    # range. Anything set up more particularly is left out for review (Kimberley, Dec 2026: "it depends on how
+    # they were set up").
+    PLAIN = re.compile(r"[\s\d.+\-*/()]*")
+
+    def calc_problems(self, q, ans, defs, formula):
+        """Reasons this calculated question can't come across unchanged ([] = fine)."""
+        why = []
+        answers = q.findall("answer")
+        if len(answers) > 1:
+            why.append("more than one answer formula")
+        if (ans.get("fraction") or "100") not in ("100", "100.0", "100.0000000"):
+            why.append("answer worth less than 100%")
+        if t(q, "synchronize") not in ("", "0"):
+            why.append("datasets synchronised with other questions")
+        if any(t(u, "unit_name") for u in q.findall("units/unit")):
+            why.append("uses units")
+        if t(ans, "correctanswerformat") == "2":
+            why.append("marked to significant figures (Aoroa marks to decimal places)")
+        if (t(ans, "tolerancetype") or "1") not in ("1", "2"):
+            why.append("geometric tolerance")
+        names = re.findall(r"\{([A-Za-z_]\w*)\}", formula)
+        bare = re.sub(r"\{[A-Za-z_]\w*\}", "1", formula)
+        if not self.PLAIN.fullmatch(bare) or "**" in bare:
+            why.append("formula uses functions or symbols beyond + - * / ( ): " + formula)
+        ranges = {}
+        for d in defs:
+            name = t(d, "name/text")
+            if t(d, "status/text") not in ("", "private"):
+                why.append(f"variable {{{name}}} is a shared dataset")
+            if t(d, "distribution/text") not in ("", "uniform"):
+                why.append(f"variable {{{name}}} uses a log-uniform distribution")
+            try:
+                lo, hi, dp = float(t(d, "minimum/text")), float(t(d, "maximum/text")), int(t(d, "decimals/text") or 0)
+            except ValueError:
+                why.append(f"variable {{{name}}} has no usable range")
+                continue
+            if lo > hi:
+                why.append(f"variable {{{name}}} has minimum above maximum")
+            vals = []
+            for it in d.findall("dataset_items/dataset_item"):
+                try:
+                    vals.append(float(t(it, "value")))
+                except ValueError:
+                    pass
+            off = [v for v in vals if not lo - 1e-9 <= v <= hi + 1e-9 or abs(round(v, dp) - v) > 1e-9]
+            if off:
+                why.append(f"variable {{{name}}} has values set by hand outside its range or decimals (e.g. {off[0]:g})")
+            ranges[name] = (lo, hi, dp)
+        missing = sorted(set(names) - set(ranges))
+        if missing:
+            why.append("formula uses variables with no dataset: " + ", ".join(missing))
+        if why:
+            return why
+        # Aoroa will pick any values in the ranges, so the formula must work across all of them:
+        # try every combination of the ends (and 0, where the range includes it), then random values.
+        edges = [sorted({lo, hi} | ({0.0} if lo <= 0 <= hi else set())) for lo, hi, _ in ranges.values()]
+        rnd = random.Random(1)
+        combos = list(itertools.islice(itertools.product(*edges), 256))
+        combos += [tuple(round(rnd.uniform(lo, hi), dp) for lo, hi, dp in ranges.values()) for _ in range(50)]
+        for c in combos:
+            env = dict(zip(ranges, c))
+            expr = re.sub(r"\{([A-Za-z_]\w*)\}", lambda m: f"({env[m.group(1)]!r})", formula)
+            try:
+                r = eval(expr, {"__builtins__": {}}, {})   # expr is digits, . + - * / ( ) only (checked above)
+                if r != r or r in (float("inf"), float("-inf")):
+                    raise ValueError
+            except Exception:
+                return [f"formula fails for some values in the ranges (e.g. {env})"]
+        return []
+
     def arithmetic(self, q, p):
         ans = q.find("answer")
         if ans is None:
-            return None
+            return self.leave(q, "no answer formula")
         formula = t(ans, "text")
         defs = q.findall("dataset_definitions/dataset_definition")
+        why = self.calc_problems(q, ans, defs, formula)
+        if why:
+            return self.leave(q, "calculated: " + "; ".join(why))
         vars_ = []
         for d in defs:
-            name = t(d, "name/text")
-            lo, hi = t(d, "minimum/text") or "1", t(d, "maximum/text") or "10"
-            dp = t(d, "decimals/text") or "0"
-            step = "1" if dp == "0" else str(10 ** -int(dp))
-            vars_.append(f'<variable name={qa(name)}><minvalue>{x(lo)}</minvalue><maxvalue>{x(hi)}</maxvalue>'
+            lo, hi, dp = t(d, "minimum/text"), t(d, "maximum/text"), t(d, "decimals/text") or "0"
+            step = "1" if dp == "0" else f"{10 ** -int(dp):.{int(dp)}f}"
+            if float(lo) == float(hi):
+                self.notes.append((self._name, f"{{{t(d, 'name/text')}}} is a fixed value: not yet tested in Aoroa"))
+            vars_.append(f'<variable name={qa(t(d, "name/text"))}><minvalue>{x(lo)}</minvalue><maxvalue>{x(hi)}</maxvalue>'
                          f'<decimalplaces>{x(dp)}</decimalplaces><step>{step}</step></variable>')
         tol, ttype = t(ans, "tolerance") or "0", t(ans, "tolerancetype") or "1"
-        # Moodle tolerance types: 1 relative (fraction of answer), 2 nominal (absolute), 3 geometric
-        if ttype == "1":
-            tol_xml = f'<tolerance type="percent">{float(tol) * 100:g}</tolerance>'
-        else:
-            tol_xml = f'<tolerance type="units">{x(tol)}</tolerance>'
-            if ttype == "3":
-                self.notes.append((self._name, "geometric tolerance treated as plain +/- units"))
+        # Moodle tolerance types: 1 relative (fraction of answer), 2 nominal (absolute)
+        tol_xml = (f'<tolerance type="percent">{float(tol) * 100:g}</tolerance>' if ttype == "1"
+                   else f'<tolerance type="units">{x(tol)}</tolerance>')
         dp = t(ans, "correctanswerlength") or "0"
-        if t(ans, "correctanswerformat") == "2":
-            self.notes.append((self._name, "Moodle used significant figures; Aoroa marks to decimal places"))
-        if not re.fullmatch(r"[\s\d.+\-*/^(){}A-Za-z_,]*", formula):
-            self.notes.append((self._name, "formula uses functions Aoroa may not know; test it in the question editor"))
-        self.notes.append((self._name, "calculated becomes arithmetic: Aoroa picks new random values, check the ranges"))
+        self.notes.append((self._name, "Aoroa picks new random values in Moodle's ranges at each attempt: check the ranges suit the question"))
         qt = self.html(q.find("questiontext"))
         return "Arithmetic", (f'<presentation><flow><material><mattext texttype="text/html">{x(qt)}</mattext>'
                               f'<mat_extension>{"".join(vars_)}<formula>{x(formula)}</formula></mat_extension></material>'
@@ -320,10 +332,12 @@ def main(argv=None):
         library_package(secs, a.out)
     print(json.dumps({"items": sum(map(len, secs.values())), "sections": len(secs), "package": str(a.out)}))
     for r in report:
-        if r[1] in D2L_TYPES:
-            print("  ", "OK  " if r[2] else "SKIP", r[1], "|", r[0], file=sys.stderr)
+        if r[1] in D2L_TYPES and r[2]:
+            print("   OK  ", r[1], "|", r[0], file=sys.stderr)
     for n, note in b.notes:
-        print("   note:", n, "|", note, file=sys.stderr)
+        print("   check:", n, "|", note, file=sys.stderr)
+    for n, typ, why in b.left:
+        print("   LEFT OUT for review:", typ, "|", n, "|", why, file=sys.stderr)
 
 
 if __name__ == "__main__":

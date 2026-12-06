@@ -35,14 +35,14 @@ OK, CHECK, MANUAL = "OK", "CHECK", "MANUAL"
 RANK = {OK: 0, CHECK: 1, MANUAL: 2}
 
 MANUAL_TYPES = {
-    "multianswer": "Cloze/embedded answers: rebuild as Multi-Short Answer or Fill in the Blanks, or Moodle-in-the-middle",
+    "multianswer": "Cloze/embedded answers: no like-for-like Aoroa type; an academic needs to assess it (Med: don't change question types)",
     "calculated": "Calculated: rebuild as an Arithmetic question with the same formula",
     "calculatedsimple": "Simple calculated: rebuild as an Arithmetic question",
     "calculatedmulti": "Calculated multichoice: rebuild by hand",
     "random": "Random question: make a Question Pool drawing from the matching section",
     "randomsamatch": "Random short-answer matching: rebuild as Matching or a Question Pool",
-    "ddwtos": "Drag-and-drop into text: rebuild as Fill in the Blanks, or Moodle-in-the-middle",
-    "gapselect": "Select missing words: rebuild as Fill in the Blanks, or Moodle-in-the-middle",
+    "ddwtos": "Drag-and-drop into text: no like-for-like Aoroa type; an academic needs to assess it (Med: don't change question types)",
+    "gapselect": "Select missing words: no like-for-like Aoroa type; an academic needs to assess it (Med: don't change question types)",
     "ddimageortext": "Drag-and-drop onto image: rebuild as Hotspot, or Moodle-in-the-middle",
     "ddmarker": "Drag markers: rebuild as Hotspot, or Moodle-in-the-middle",
     "stack": "STACK maths: no Brightspace equivalent; Moodle-in-the-middle",
