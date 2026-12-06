@@ -52,7 +52,7 @@ class Builder:
                 return m.group(0)
             path = f"images/{prefix}_{safe(name)}"
             self.images[path] = base64.b64decode(files[name])
-            return "$IMS-CC-FILEBASE$/" + path
+            return "$IMS-CC-FILEBASE$/web_resources/" + path   # Brightspace resolves FILEBASE to the course root
         return re.sub(r"@@PLUGINFILE@@/([^\"'\s>]+)", swap, body)
 
     def item(self, q, n, qid):
@@ -118,8 +118,11 @@ class Builder:
                 self.report.append({"quiz": cname, "question": name, "type": typ, "included": bool(xml)})
                 if xml:
                     items.append(xml)
-            if items:
-                quizzes.append((f"r{ci}", cname + suffix, items))
+            # Brightspace's package import keeps only the first 20 questions of a quiz, so split bigger ones
+            parts = [items[i:i + 20] for i in range(0, len(items), 20)]
+            for pi, part in enumerate(parts, 1):
+                label = cname + (f" (part {pi} of {len(parts)})" if len(parts) > 1 else "") + suffix
+                quizzes.append((f"r{ci}" + (f"p{pi}" if len(parts) > 1 else ""), label, part))
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             res, org = [], []
             for rid, title, items in quizzes:
