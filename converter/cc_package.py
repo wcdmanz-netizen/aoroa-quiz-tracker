@@ -85,8 +85,8 @@ class Builder:
                     conds.append(f'<respcondition continue="No"><conditionvar><varequal respident="{prefix}_r">{prefix}_a{i}</varequal></conditionvar><setvar action="Set" varname="SCORE">{fr(a):g}</setvar></respcondition>')
         gen = self.html_of(q.find("generalfeedback"), prefix)
         if gen:
-            fbs.append(f'<itemfeedback ident="{prefix}_gfb"><flow_mat><material><mattext texttype="text/html">{x(gen)}</mattext></material></flow_mat></itemfeedback>')
-            conds.insert(0, f'<respcondition continue="Yes"><conditionvar><other/></conditionvar><displayfeedback feedbacktype="Response" linkrefid="{prefix}_gfb"/></respcondition>')
+            fbs.append(f'<itemfeedback ident="general_fb"><flow_mat><material><mattext texttype="text/html">{x(gen)}</mattext></material></flow_mat></itemfeedback>')
+            conds.insert(0, f'<respcondition continue="Yes"><conditionvar><other/></conditionvar><displayfeedback feedbacktype="Response" linkrefid="general_fb"/></respcondition>')
         meta = (f'<itemmetadata><qtimetadata><qtimetadatafield><fieldlabel>cc_profile</fieldlabel><fieldentry>{profile}</fieldentry></qtimetadatafield>'
                 f'<qtimetadatafield><fieldlabel>cc_weighting</fieldlabel><fieldentry>{x(points)}</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>')
         card = "Multiple" if multiple else "Single"
