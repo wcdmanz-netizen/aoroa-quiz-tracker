@@ -52,7 +52,7 @@ class Builder:
                 return m.group(0)
             path = f"images/{prefix}_{safe(name)}"
             self.images[path] = base64.b64decode(files[name])
-            return "$IMS-CC-FILEBASE$/web_resources/" + path   # Brightspace resolves FILEBASE to the course root
+            return "$IMS-CC-FILEBASE$/" + path   # Brightspace resolves FILEBASE to each quiz's own folder
         return re.sub(r"@@PLUGINFILE@@/([^\"'\s>]+)", swap, body)
 
     def item(self, q, n, qid):
@@ -133,14 +133,12 @@ class Builder:
                         f'<qtimetadatafield><fieldlabel>cc_maxattempts</fieldlabel><fieldentry>unlimited</fieldentry></qtimetadatafield>'
                         f'</qtimetadata><section ident="{rid}_s">{"".join(items)}</section></assessment></questestinterop>')
                 z.writestr(f"{rid}/assessment.xml", body)
+                used = [p for p in self.images if p in body]          # images this quiz shows, stored beside it
+                for p in used:
+                    z.writestr(f"{rid}/{p}", self.images[p])
                 res.append(f'<resource identifier="{rid}" type="imsqti_xmlv1p2/imscc_xmlv1p1/assessment"><file href="{rid}/assessment.xml"/>'
-                           + ('<dependency identifierref="web_res"/>' if self.images else "") + "</resource>")
+                           + "".join(f'<file href="{rid}/{p}"/>' for p in used) + "</resource>")
                 org.append(f'<item identifier="{rid}_i" identifierref="{rid}"><title>{x(title)}</title></item>')
-            if self.images:
-                files = "".join(f'<file href="web_resources/{p}"/>' for p in self.images)
-                res.append(f'<resource identifier="web_res" type="webcontent">{files}</resource>')
-                for p, b in self.images.items():
-                    z.writestr(f"web_resources/{p}", b)
             manifest = (f'<?xml version="1.0" encoding="UTF-8"?>\n<manifest identifier="moodle2aoroa" '
                         f'xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imscp_v1p1"><metadata><schema>IMS Common Cartridge</schema>'
                         f'<schemaversion>1.1.0</schemaversion></metadata><organizations><organization identifier="org" structure="rooted-hierarchy">'

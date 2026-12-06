@@ -2,100 +2,203 @@
 <html lang="en-NZ">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <title>Quiz package import</title>
+<!-- Otago V5 courseware template (same assets as V5 content pages) -->
+<script type="module" src="/shared/D2L/Courseware_HTML_Templates/V5/latest/_assets/js/global.min.js"></script>
+<script src="/shared/D2L/Courseware_HTML_Templates/V5/latest/_assets/js/otago.js"></script>
+<link rel="stylesheet" href="/shared/D2L/Courseware_HTML_Templates/V5/latest/_assets/css/global.min.css">
+<link rel="stylesheet" href="/shared/D2L/Courseware_HTML_Templates/V5/latest/_assets/css/otago.min.css">
+<link rel="stylesheet" href="/shared/HTML-Template-Library/HTML-Templates-V5/css/custom.css">
+<link rel="stylesheet" href="/d2l/le/contentstyler/6606/files/View">
+<link rel="stylesheet" href="https://s.brightspace.com/lib/fonts/0.6.1/fonts.css">
 <style>
-/* Runs inside Aoroa (Brightspace) as an HTML topic, in the viewer's own session.
-   Sends a quiz package (.zip, IMS Common Cartridge) to Brightspace's course-import API for ONE paper,
-   then follows the import job until it finishes. Uses only documented API routes. */
-:root{--ink:#1b2a22;--mut:#5b6b60;--line:#d9d1bb;--doc:#1f4a37;--paper:#f6f1e3;--bad:#a8321d;--ok:#1d6b3a}
-*{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-header{background:var(--doc);color:#fff;padding:14px 18px}
-header h1{margin:0;font-size:22px}header p{margin:4px 0 0;color:#d7e3d9;font-size:14px}
-main{padding:16px 18px;display:grid;gap:14px;max-width:880px}
-section{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px 16px}
-label{display:grid;gap:4px;font-weight:600;font-size:14px}
-input,button{font:inherit;min-height:44px}
-input[type=text],input[type=number]{padding:8px 10px;border:1px solid #b9b19a;border-radius:6px}
-button{font-weight:600;padding:0 16px;border-radius:6px;border:0;background:var(--doc);color:#fff;cursor:pointer}
-button:disabled{opacity:.5;cursor:default}
-button:focus-visible,input:focus-visible{outline:3px solid #f2c230;outline-offset:2px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
-.mut{color:var(--mut);font-size:14px}
-.log{font:13px/1.45 ui-monospace,Menlo,monospace;background:#f3efe3;border-radius:6px;padding:8px 10px;max-height:260px;overflow:auto;white-space:pre-wrap}
-.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+/* Tool-only additions. Typography, colours and header/footer come from the V5 template;
+   these rules only lay out the form and keep it accessible (WCAG 2.2 AA):
+   44px targets, visible focus, text never below 14px, contrast >= 4.5:1, works at 320px and 400% zoom. */
+.tool-panel{border:1px solid var(--d2l-cplus-color-neutral-three,#ccd5dc);border-top:4px solid var(--courseware-primary-1,#060d87);border-radius:8px;padding:1rem 1.25rem;margin:0 0 1.25rem;background:#fff}
+.tool-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem}
+.tool-field{display:grid;gap:.35rem}
+.tool-field label{font-weight:700}
+.tool-hint{font-size:.9rem;color:var(--d2l-cplus-color-neutral-two,#6e7376);margin:.25rem 0 0}
+.tool-field input{font:inherit;min-height:44px;padding:.5rem .65rem;border:2px solid #5b6670;border-radius:6px;background:#fff;color:#1b1f23;width:100%}
+.tool-field input[type=file]{padding:.45rem}
+.tool-btn{font:inherit;font-weight:700;min-height:44px;padding:.5rem 1.25rem;border:2px solid transparent;border-radius:6px;background:var(--courseware-primary-1,#060d87);color:#fff;cursor:pointer}
+.tool-btn:hover:not([disabled]){background:var(--courseware-primary-3,#000044)}
+.tool-btn[disabled]{background:#6b7680;cursor:not-allowed}
+.tool-field input:focus-visible,.tool-btn:focus-visible{outline:3px solid var(--courseware-primary-2,#f4b142);outline-offset:2px;box-shadow:0 0 0 5px var(--courseware-primary-3,#000044)}
+.tool-status{font-weight:700;margin:0 0 .5rem}
+.tool-status.is-ok{color:#1a6b35}.tool-status.is-bad{color:#a4261a}
+.tool-log{font-family:ui-monospace,Consolas,monospace;font-size:.875rem;background:var(--courseware-primary-4,#fbf9ed);color:var(--courseware-font-color,#202122);border-radius:6px;padding:.6rem .8rem;max-height:16rem;overflow:auto;white-space:pre-wrap;margin:0}
+.tool-target strong{overflow-wrap:anywhere}
+.tool-opts{border:0;padding:0;margin:1rem 0 0}.tool-opts legend{font-weight:700;padding:0;margin-bottom:.35rem}
+.tool-check{display:flex;gap:.6rem;align-items:flex-start;margin:.35rem 0}
+.tool-check input{width:1.35rem;height:1.35rem;margin:.15rem 0 0;flex:none;accent-color:var(--courseware-primary-1,#060d87)}
+.tool-check input:focus-visible{outline:3px solid var(--courseware-primary-2,#f4b142);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
-<header>
-  <h1>Quiz package import</h1>
-  <p>Imports a converted Moodle question bank (quizzes, questions and images) into one Aoroa paper.</p>
+<div class="courseware-container-fluid courseware-themes">
+<header class="courseware-layout-header">
+  <div class="courseware-layout-header-image-wrapper"><img src="/shared/HTML-Template-Library/HTML-Templates-V5/img/Tohu.svg" alt="University of Otago"></div>
 </header>
+<div class="courseware-layouts-content-wrapper">
 <main>
-  <section>
-    <div class="grid">
-      <label for="ou">Paper (org unit) to import into<input id="ou" type="number" inputmode="numeric" required></label>
-      <label for="pkg">Quiz package (.zip)<input id="pkg" type="file" accept=".zip,application/zip"></label>
+  <h1>Quiz package import</h1>
+  <p>Brings a converted Moodle question bank, with its quizzes, questions and images, into one Aoroa paper. It adds a new unit and never changes or removes anything already in the paper.</p>
+
+  <section class="tool-panel" aria-labelledby="h-step1">
+    <h2 id="h-step1">1. Choose the paper and the package</h2>
+    <div class="tool-grid">
+      <div class="tool-field">
+        <label for="ou">Paper number (org unit)</label>
+        <input id="ou" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-describedby="ou-hint target">
+        <p class="tool-hint" id="ou-hint">The number in the paper's address, for example 27981 in /d2l/home/27981.</p>
+      </div>
+      <div class="tool-field">
+        <label for="pkg">Quiz package (.zip)</label>
+        <input id="pkg" type="file" accept=".zip,application/zip" aria-describedby="pkg-hint">
+        <p class="tool-hint" id="pkg-hint">Made by the Moodle quiz converter. Import into a practice paper first and check it there.</p>
+      </div>
     </div>
-    <p class="mut" id="target">Checking the paper…</p>
-    <p class="mut">The package adds a unit with its quizzes. It doesn't change or remove anything already in the paper. Import into a practice paper first and check it there.</p>
-    <button id="go" disabled>Import into this paper</button>
+    <fieldset class="tool-opts">
+      <legend>After the import</legend>
+      <div class="tool-check"><input type="checkbox" id="opt-grades" checked><label for="opt-grades">Link each quiz to its own grade item, so results go to the gradebook</label></div>
+      <div class="tool-check"><input type="checkbox" id="opt-hide" checked><label for="opt-hide">Hide the new unit and its grade items until someone has checked them</label></div>
+    </fieldset>
+    <p class="tool-target" id="target" aria-live="polite">Enter a paper number.</p>
+    <button class="tool-btn" id="go" type="button" disabled>Import into this paper</button>
   </section>
-  <section>
-    <p id="state" class="mut">Nothing imported yet.</p>
-    <div class="log" id="log" aria-live="polite">Ready.</div>
+
+  <section class="tool-panel" aria-labelledby="h-step2">
+    <h2 id="h-step2">2. Progress</h2>
+    <p class="tool-status" id="state" role="status">Nothing imported yet.</p>
+    <pre class="tool-log" id="log" tabindex="0" aria-label="Import log">Ready.</pre>
   </section>
 </main>
+<div><footer class="mceNonEditable">
+<p style="align-self: flex-end;"><img src="/shared/HTML-Template-Library/HTML-Templates-V5/img/logo.png" alt="University of Otago Ōtākou Whakaihu Waka"></p>
+</footer></div>
+</div>
+</div>
 <script>
 {
 const $ = (id) => document.getElementById(id);
 const log = (t) => { const l = $('log'); l.textContent += '\n' + new Date().toLocaleTimeString('en-NZ') + '  ' + t; l.scrollTop = l.scrollHeight; };
+const setState = (t, cls) => { const s = $('state'); s.textContent = t; s.className = 'tool-status' + (cls ? ' ' + cls : ''); };
 let LP = '1.0', LE = '1.0', paperOk = false;
 const xsrf = () => { try { return localStorage.getItem('XSRF.Token') || ''; } catch { return ''; } };
-const guessOu = () => { const m = (document.referrer + ' ' + location.href).match(/[?&]ou=(\d+)|\/(?:home|le\/content|d2l\/le\/lessons)\/(\d+)/); return m ? (m[1] || m[2]) : ''; };
+const guessOu = () => { const m = (document.referrer + ' ' + location.href).match(/[?&]ou=(\d+)|\/(?:home|le\/content|le\/lessons)\/(\d+)/); return m ? (m[1] || m[2]) : ''; };
+const ready = () => { $('go').disabled = !(paperOk && $('pkg').files.length); };
 
 async function versions() {
   try { const v = await (await fetch('/d2l/api/versions/', {credentials: 'same-origin'})).json();
     const pick = (c) => (v.find((x) => x.ProductCode === c) || {}).LatestVersion; LP = pick('lp') || LP; LE = pick('le') || LE; } catch {}
 }
+const H = () => ({'Content-Type': 'application/json', 'X-Csrf-Token': xsrf()});
+async function getJson(u) { const r = await fetch(u, {credentials: 'same-origin'}); if (!r.ok) throw new Error(`${r.status} on ${u.split('?')[0]}`); return r.json(); }
+async function allQuizzes(ou) {
+  let out = [], url = `/d2l/api/le/${LE}/${ou}/quizzes/`, n = 0;
+  while (url && n++ < 100) { const j = await getJson(url); out = out.concat(j.Objects || []); url = j.Next ? new URL(j.Next, location.origin).pathname + new URL(j.Next, location.origin).search : ''; }
+  return out;
+}
+const rich = (o) => ({Text: {Content: (o && o.Text && (o.Text.Html || o.Text.Text)) || '', Type: 'Html'}, IsDisplayed: !!(o && o.IsDisplayed)});
+function quizData(q, gradeId) {   // QuizData (write shape) from QuizReadData, per the Valence docs
+  return {Name: q.Name, IsActive: q.IsActive, SortOrder: q.SortOrder, AutoExportToGrades: true, GradeItemId: gradeId, IsAutoSetGraded: true,
+    Instructions: rich(q.Instructions), Description: rich(q.Description), StartDate: q.StartDate, EndDate: q.EndDate, DueDate: q.DueDate,
+    DisplayInCalendar: q.DisplayInCalendar, NumberOfAttemptsAllowed: q.AttemptsAllowed && !q.AttemptsAllowed.IsUnlimited ? q.AttemptsAllowed.NumberOfAttemptsAllowed : null,
+    LateSubmissionInfo: q.LateSubmissionInfo, SubmissionTimeLimit: q.SubmissionTimeLimit, SubmissionGracePeriod: q.SubmissionGracePeriod, Password: q.Password,
+    Header: rich(q.Header), Footer: rich(q.Footer), AllowHints: q.AllowHints, DisableRightClick: q.DisableRightClick, DisablePagerAndAlerts: q.DisablePagerAndAlerts,
+    NotificationEmail: q.NotificationEmail, CalcTypeId: q.CalcTypeId, RestrictIPAddressRange: (q.RestrictIPAddressRange && q.RestrictIPAddressRange.length) ? q.RestrictIPAddressRange : null,
+    CategoryId: q.CategoryId, PreventMovingBackwards: q.PreventMovingBackwards, Shuffle: q.Shuffle, AllowOnlyUsersWithSpecialAccess: q.AllowOnlyUsersWithSpecialAccess,
+    IsRetakeIncorrectOnly: q.IsRetakeIncorrectOnly, PagingTypeId: q.PagingTypeId, IsSynchronous: q.IsSynchronous, DeductionPercentage: q.DeductionPercentage,
+    HideQuestionPoints: q.HideQuestionPoints, IsSingleSession: q.IsSingleSession, AnnotationToolsEnabled: q.AnnotationToolsEnabled};
+}
+async function linkGrades(ou, ids, hidden) {
+  let ok = 0;
+  for (const id of ids) {
+    try {
+      const q = await getJson(`/d2l/api/le/${LE}/${ou}/quizzes/${id}`);
+      if (q.GradeItemId) { ok++; continue; }
+      const qs = await getJson(`/d2l/api/le/${LE}/${ou}/quizzes/${id}/questions/`);
+      const pts = (qs.Objects || []).reduce((t, o) => t + (o.Points || 0), 0) || 1;
+      const name = q.Name.replace(/[\/\\"*<>+=|,%]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+      const gr = await fetch(`/d2l/api/le/${LE}/${ou}/grades/`, {method: 'POST', credentials: 'same-origin', headers: H(), body: JSON.stringify({MaxPoints: pts, CanExceedMaxPoints: false,
+        IsBonus: false, ExcludeFromFinalGradeCalculation: false, GradeSchemeId: null, Name: name, ShortName: '', GradeType: 'Numeric', CategoryId: 0,
+        Description: {Content: 'Created for a migrated quiz', Type: 'Text'}, AssociatedTool: null, IsHidden: hidden})});
+      if (!gr.ok) throw new Error(`grade item ${gr.status}`);
+      const g = await gr.json();
+      const pr = await fetch(`/d2l/api/le/${LE}/${ou}/quizzes/${id}`, {method: 'PUT', credentials: 'same-origin', headers: H(), body: JSON.stringify(quizData(q, g.Id))});
+      if (!pr.ok) throw new Error(`quiz ${pr.status}`);
+      ok++;
+    } catch (e) { log(`Quiz ${id}: couldn't link to the gradebook (${e.message}).`); }
+  }
+  return ok;
+}
+async function hideUnits(ou, ids) {
+  for (const id of ids) {
+    try { const m = await getJson(`/d2l/api/le/${LE}/${ou}/content/modules/${id}`);
+      await fetch(`/d2l/api/le/${LE}/${ou}/content/modules/${id}`, {method: 'PUT', credentials: 'same-origin', headers: H(), body: JSON.stringify({Title: m.Title, ShortTitle: m.ShortTitle || '',
+        Type: 0, ModuleStartDate: m.ModuleStartDate, ModuleEndDate: m.ModuleEndDate, ModuleDueDate: m.ModuleDueDate, IsHidden: true, IsLocked: m.IsLocked,
+        Description: {Content: (m.Description && m.Description.Html) || '', Type: 'Html'}})});
+      log(`Hid the unit "${m.Title}".`);
+    } catch (e) { log(`Couldn't hide unit ${id}: ${e.message}`); }
+  }
+}
 async function checkPaper() {
-  paperOk = false; $('go').disabled = true;
-  const ou = $('ou').value.trim(); if (!ou) { $('target').textContent = 'Enter the paper\'s org unit id (the number in its address).'; return; }
+  paperOk = false; ready();
+  const ou = $('ou').value.trim(), t = $('target');
+  $('ou').removeAttribute('aria-invalid');
+  if (!ou) { t.textContent = 'Enter a paper number.'; return; }
+  if (!/^\d+$/.test(ou)) { $('ou').setAttribute('aria-invalid', 'true'); t.textContent = 'The paper number is digits only.'; return; }
   try {
     const r = await fetch(`/d2l/api/lp/${LP}/courses/${ou}`, {credentials: 'same-origin'});
-    if (!r.ok) throw new Error(r.status === 404 ? 'not a paper' : `Aoroa said ${r.status}`);
+    if (!r.ok) throw new Error(r.status === 404 ? "that isn't a paper" : `Aoroa said ${r.status}`);
     const c = await r.json(); paperOk = true;
-    $('target').textContent = ''; const b = document.createElement('b'); b.textContent = `${c.Name} (${c.Code})`;
-    $('target').append('Importing into: ', b);
-  } catch (e) { $('target').textContent = `Can't use paper ${ou}: ${e.message}.`; }
-  $('go').disabled = !(paperOk && $('pkg').files.length);
+    t.textContent = ''; const s = document.createElement('strong'); s.textContent = `${c.Name} (${c.Code})`;
+    t.append('Importing into: ', s);
+  } catch (e) { $('ou').setAttribute('aria-invalid', 'true'); t.textContent = `Can't use paper ${ou}: ${e.message}.`; }
+  ready();
 }
 $('ou').addEventListener('change', checkPaper);
-$('pkg').addEventListener('change', () => { $('go').disabled = !(paperOk && $('pkg').files.length); });
+$('pkg').addEventListener('change', ready);
 
 $('go').addEventListener('click', async () => {
   const ou = $('ou').value.trim(), f = $('pkg').files[0]; if (!f || !paperOk) return;
-  $('go').disabled = true; $('state').className = 'mut'; $('state').textContent = 'Uploading…';
+  $('go').disabled = true; setState('Uploading the package…');
   try {
+    const beforeQ = new Set((await allQuizzes(ou)).map((q) => q.QuizId));
+    const beforeU = new Set((await getJson(`/d2l/api/le/${LE}/${ou}/content/root/`)).map((m) => m.Id));
     const fd = new FormData(); fd.append('file', f, f.name);
     const cb = encodeURIComponent(`${location.origin}/d2l/home/${ou}`);
     const r = await fetch(`/d2l/api/le/${LE}/import/${ou}/imports/?callbackUrl=${cb}`, {method: 'POST', credentials: 'same-origin', headers: {'X-Csrf-Token': xsrf()}, body: fd});
-    if (r.status !== 202 && !r.ok) throw new Error(`Aoroa refused the upload (${r.status})`);
+    if (r.status !== 202 && !r.ok) throw new Error(`Aoroa refused the upload (${r.status}).`);
     const job = (await r.json()).JobToken; log(`Uploaded ${f.name} (${Math.round(f.size / 1024)} KB). Import job ${job} started.`);
-    $('state').textContent = 'Aoroa is importing. This can take several minutes; you can leave this page open.';
-    for (let i = 0; i < 240; i++) {
+    setState('Aoroa is importing. This usually takes 5 to 15 minutes. You can leave this page open.');
+    for (let i = 0; i < 360; i++) {
       await new Promise((res) => setTimeout(res, 5000));
       const s = await (await fetch(`/d2l/api/le/${LE}/import/${ou}/imports/${job}`, {credentials: 'same-origin'})).json();
-      if (i % 6 === 0) log(`Status: ${s.Status}`);
-      if (/COMPLETED/i.test(s.Status)) { $('state').className = 'ok'; $('state').textContent = 'Import finished. Open Content and Quizzes in the paper to check it.'; log('Finished.'); break; }
-      if (/FAILED|CANCEL|TIMEOUT/i.test(s.Status)) { $('state').className = 'bad'; $('state').textContent = `Import ${s.Status.toLowerCase()}. Check the paper's import history for details.`; log(`Ended: ${s.Status}`); break; }
+      if (i % 12 === 0) log(`Status: ${s.Status}`);
+      if (/COMPLETED/i.test(s.Status)) {
+        log('Import finished.');
+        const newU = (await getJson(`/d2l/api/le/${LE}/${ou}/content/root/`)).filter((m) => !beforeU.has(m.Id)).map((m) => m.Id);
+        if ($('opt-hide').checked) await hideUnits(ou, newU);
+        const newQ = (await allQuizzes(ou)).filter((q) => !beforeQ.has(q.QuizId)).map((q) => q.QuizId);
+        log(`${newQ.length} new quizzes.`);
+        let linked = 0;
+        if ($('opt-grades').checked && newQ.length) { setState('Linking quizzes to the gradebook…'); linked = await linkGrades(ou, newQ, $('opt-hide').checked); log(`${linked} of ${newQ.length} quizzes linked to grade items.`); }
+        const msg = `Done: ${newQ.length} quizzes imported` + ($('opt-grades').checked ? `, ${linked} linked to the gradebook` : '') + ($('opt-hide').checked ? ', unit hidden' : '') + '. Check them in Content and Quizzes.';
+        setState(msg, linked === newQ.length || !$('opt-grades').checked ? 'is-ok' : 'is-bad');
+        break;
+      }
+      if (/FAILED|CANCEL|TIMEOUT/i.test(s.Status)) { setState(`Import ${s.Status.toLowerCase()}. Check the paper's import history for details.`, 'is-bad'); log(`Ended: ${s.Status}`); break; }
     }
-  } catch (e) { $('state').className = 'bad'; $('state').textContent = e.message; log('Stopped: ' + e.message); }
-  $('go').disabled = !(paperOk && $('pkg').files.length);
+  } catch (e) { setState(e.message, 'is-bad'); log('Stopped: ' + e.message); }
+  ready();
 });
 
-versions().then(() => { const g = guessOu(); if (g) $('ou').value = g; checkPaper(); });
+versions().then(() => { const g = guessOu(); if (g) { $('ou').value = g; checkPaper(); } });
 }
 </script>
 </body>
