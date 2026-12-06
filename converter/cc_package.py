@@ -136,8 +136,12 @@ class Builder:
                 used = [p for p in self.images if p in body]          # images this quiz shows, stored beside it
                 for p in used:
                     z.writestr(f"{rid}/{p}", self.images[p])
+                # Brightspace only copies files that belong to webcontent resources, so the images get their own
+                # resource, stored at the path the quiz's $IMS-CC-FILEBASE$ resolves to (the quiz's folder).
                 res.append(f'<resource identifier="{rid}" type="imsqti_xmlv1p2/imscc_xmlv1p1/assessment"><file href="{rid}/assessment.xml"/>'
-                           + "".join(f'<file href="{rid}/{p}"/>' for p in used) + "</resource>")
+                           + (f'<dependency identifierref="{rid}_img"/>' if used else "") + "</resource>")
+                if used:
+                    res.append(f'<resource identifier="{rid}_img" type="webcontent">' + "".join(f'<file href="{rid}/{p}"/>' for p in used) + "</resource>")
                 org.append(f'<item identifier="{rid}_i" identifierref="{rid}"><title>{x(title)}</title></item>')
             manifest = (f'<?xml version="1.0" encoding="UTF-8"?>\n<manifest identifier="moodle2aoroa" '
                         f'xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imscp_v1p1"><metadata><schema>IMS Common Cartridge</schema>'
