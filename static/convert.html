@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en-NZ"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Convert a Moodle quiz bank</title>
+<style>
+/* Same DOC-track-sign look as the tracker. The conversion runs in this browser (Pyodide),
+   using the same converter/cc_package.py that the command line uses, so the file never leaves the computer. */
+:root{--doc:#1f4a37;--doc2:#173a2b;--sign:#f2c230;--paper:#f6f1e3;--ink:#1b2a22;--mut:#5b6b60;--line:#d9d1bb;--ok:#3f8f5a;--chk:#b07b12;--bad:#a4261a}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--doc);color:var(--paper);padding:18px max(4vw,16px);display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}
+header h1{margin:0;color:var(--sign);font-size:clamp(24px,3vw,34px);line-height:1.1}
+header a{color:var(--doc);background:var(--sign);border-radius:6px;padding:0 14px;min-height:44px;display:inline-flex;align-items:center;font:600 15px system-ui,sans-serif;text-decoration:none}
+main{max-width:1000px;margin:0 auto;padding:20px max(4vw,16px);display:grid;gap:18px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px 18px;display:grid;gap:12px}
+h2{margin:0;font-size:20px}p{margin:0;max-width:72ch}.mut{color:var(--mut);font-size:14px}
+label{display:grid;gap:4px;font-weight:600}label .mut{font-weight:400}
+input[type=text]{font:inherit;min-height:44px;border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+.drop{border:2px dashed var(--doc);border-radius:8px;padding:22px;text-align:center;background:#fbf9f2;cursor:pointer}
+.drop.over{background:#eef4ef}.drop strong{display:block;font-size:18px}
+button{font:600 16px system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:6px;border:0;background:var(--doc);color:var(--paper);cursor:pointer}
+button.alt{background:#fff;color:var(--doc);border:2px solid var(--doc)}button[disabled]{background:#9aa59d;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:10px 12px}.stat b{display:block;font-size:28px;line-height:1.1}
+.stat.chk b{color:var(--chk)}.stat.bad b{color:var(--bad)}
+#log{font:14px/1.4 ui-monospace,Consolas,monospace;color:var(--mut);white-space:pre-wrap;margin:0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;white-space:nowrap}
+.tag.CHECK{background:#f5e6c4;color:#6b4a06}.tag.LEFT{background:#f3d4ca;color:#7a1d13}.tag.OK{background:#dbe8df;color:#1f4a37}
+ol{margin:0;padding-left:22px}ol li{margin:4px 0}
+.note{background:#eef4ef;border-left:4px solid var(--doc);padding:10px 14px;border-radius:0 6px 6px 0}
+@media(max-width:600px){table{font-size:13px}}
+</style></head>
+<body>
+<header><h1>Convert a Moodle quiz bank</h1><a href="/">Back to the tracker</a></header>
+<main>
+  <section class="panel" aria-labelledby="h1">
+    <h2 id="h1">1. Choose the Moodle export</h2>
+    <p>In Moodle, open the question bank, choose <b>Export</b>, pick <b>Moodle XML format</b> and the category, and save the file. Then add it here.</p>
+    <div class="drop" id="drop" tabindex="0" role="button" aria-describedby="dropHint">
+      <strong id="dropName">Drop the .xml file here, or click to choose it</strong>
+      <span class="mut" id="dropHint">The file stays on this computer. Nothing is uploaded.</span>
+    </div>
+    <input type="file" id="file" accept=".xml,text/xml" hidden>
+    <label>Unit name in Aoroa <span class="mut">The quizzes arrive inside a new unit with this name.</span>
+      <input type="text" id="unit" value="Quizzes (migrated from Moodle)"></label>
+    <details><summary>Optional: rebuild the real Moodle quizzes from a quiz map</summary>
+      <p class="mut" style="margin-top:8px">Without a map you get one quiz per question category. With a quiz map (.json listing each Moodle quiz and its questions in order) you get the same quizzes as in Moodle.</p>
+      <input type="file" id="map" accept=".json,application/json" style="margin-top:8px">
+    </details>
+    <div class="row"><button id="go" disabled>Convert</button><span class="mut" id="ready">Loading the converter (first time takes about 10 seconds)…</span></div>
+  </section>
+
+  <section class="panel" id="out" hidden aria-labelledby="h2" aria-live="polite">
+    <h2 id="h2">2. Check the result</h2>
+    <div class="stats">
+      <div class="stat"><b id="nQuiz">0</b>quizzes</div>
+      <div class="stat"><b id="nIn">0</b>questions in the package</div>
+      <div class="stat chk"><b id="nChk">0</b>need a check</div>
+      <div class="stat bad"><b id="nLeft">0</b>left out</div>
+      <div class="stat"><b id="nImg">0</b>images</div>
+    </div>
+    <div class="row"><button id="dlZip">Download the package (.zip)</button><button class="alt" id="dlCsv">Download the check list (.csv)</button></div>
+    <p class="mut" id="none" hidden>Every question converted with nothing to check.</p>
+    <div class="scroll" id="tblWrap"><table><thead><tr><th>Quiz</th><th>Question</th><th>Moodle type</th><th>Status</th><th>What to do</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+
+  <section class="panel" aria-labelledby="h3">
+    <h2 id="h3">3. Import into Aoroa</h2>
+    <ol>
+      <li>Open the paper in Aoroa (a practice paper first) and open the <b>Quiz package import</b> page in it.</li>
+      <li>Enter the paper number, choose the package you downloaded, and start the import.</li>
+      <li>Work through the check list: rebuild anything <b>left out</b> by hand and confirm each <b>check</b>.</li>
+      <li>Mark the quizzes in the tracker as <b>Checking</b>, then <b>Done</b> once the convenor has signed off.</li>
+    </ol>
+    <p class="note mut">Exports over about 200 MB (usually because of many images) can be too big for the browser. Export one category at a time instead.</p>
+  </section>
+  <pre id="log" aria-live="polite"></pre>
+</main>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const log=m=>{$("log").textContent=m};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let py=null,xmlFile=null,result=null;
+
+async function boot(){
+  try{
+    py=await loadPyodide();
+    py.FS.mkdirTree("/conv");py.FS.mkdirTree("/work");
+    for(const n of ["cc_package.py","moodle2bs.py"]){
+      const r=await fetch("/converter/"+n,{credentials:"same-origin"});
+      if(!r.ok)throw new Error("couldn't load "+n+" ("+r.status+")");
+      py.FS.writeFile("/conv/"+n,await r.text());
+    }
+    await py.runPythonAsync(RUNNER);
+    $("ready").textContent="Ready.";update();
+  }catch(e){$("ready").textContent="The converter didn't load. Reload the page; if it keeps failing, tell David.";log(String(e))}
+}
+const RUNNER=`
+import sys, json, contextlib, io
+sys.path.insert(0, "/conv")
+from pathlib import Path
+import cc_package, moodle2bs
+
+def convert(unit, map_json):
+    qm = json.loads(map_json) if map_json else None
+    b = cc_package.Builder(qm)
+    quizzes = b.build(Path("/work/in.xml"), Path("/work/out.zip"), unit, "", "")
+    c = moodle2bs.Converter(Path("/work/m2b"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        c.run_file(Path("/work/in.xml"))
+    flags = {}
+    for r in c.results:
+        flags.setdefault(r.name, []).append(r)
+    notes = {}
+    for name, note in b.notes:
+        notes.setdefault(name, []).append(note)
+    rows = []
+    for r in b.report:
+        f = flags.get(r["question"], [None])
+        f = f.pop(0) if len(f) > 1 else f[0]
+        mt = r["type"]
+        if not r["included"]:
+            if mt == "description":
+                what = "Text, not a question: add it to the quiz as a text item if it's needed"
+            elif mt in moodle2bs.MANUAL_TYPES:
+                what = moodle2bs.MANUAL_TYPES[mt]
+            else:
+                what = "Not in the package yet: rebuild it in Aoroa by hand"
+            rows.append([r["quiz"], r["question"], mt, "LEFT OUT", what])
+            continue
+        why = []
+        if f is not None:
+            for n in dict.fromkeys(f.notes):
+                if n.startswith("has images"):
+                    n = "has images: check they show"
+                if n.startswith("answer order was fixed"):
+                    n = "answer order was fixed in Moodle (kept fixed): check the options aren't shuffled"
+                if n.startswith("numerical tolerance") or n.startswith("wildcard"):
+                    continue
+                why.append(n)
+        why += notes.get(r["question"], [])
+        rows.append([r["quiz"], r["question"], mt, "CHECK" if why else "OK", "; ".join(dict.fromkeys(why))])
+    return json.dumps({"quizzes": len(quizzes), "images": len(b.images), "rows": rows})
+`;
+
+function update(){$("go").disabled=!(py&&xmlFile)}
+function pick(f){if(!f)return;xmlFile=f;$("dropName").textContent=f.name+" ("+(f.size/1048576).toFixed(1)+" MB)";$("out").hidden=true;update()}
+$("drop").addEventListener("click",()=>$("file").click());
+$("drop").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("file").click()}});
+$("file").addEventListener("change",e=>pick(e.target.files[0]));
+["dragover","dragenter"].forEach(t=>$("drop").addEventListener(t,e=>{e.preventDefault();$("drop").classList.add("over")}));
+["dragleave","drop"].forEach(t=>$("drop").addEventListener(t,()=>$("drop").classList.remove("over")));
+$("drop").addEventListener("drop",e=>{e.preventDefault();pick(e.dataTransfer.files[0])});
+
+$("go").addEventListener("click",async()=>{
+  $("go").disabled=true;$("ready").textContent="Converting…";log("");
+  try{
+    py.FS.writeFile("/work/in.xml",new Uint8Array(await xmlFile.arrayBuffer()));
+    const m=$("map").files[0];const mapText=m?await m.text():"";
+    py.globals.set("UNIT",$("unit").value.trim()||"Quizzes (migrated from Moodle)");
+    py.globals.set("MAP",mapText);
+    result=JSON.parse(await py.runPythonAsync("convert(UNIT, MAP)"));
+    result.zip=py.FS.readFile("/work/out.zip");
+    show();$("ready").textContent="Done.";
+  }catch(e){
+    $("ready").textContent="That file couldn't be converted. Check it's a Moodle XML question export.";
+    log(String(e).split("\n").slice(-3).join("\n"));
+  }finally{update()}
+});
+
+function show(){
+  const rows=result.rows;const inPkg=rows.filter(r=>r[3]!=="LEFT OUT");
+  $("nQuiz").textContent=result.quizzes;$("nIn").textContent=inPkg.length;
+  $("nChk").textContent=rows.filter(r=>r[3]==="CHECK").length;$("nLeft").textContent=rows.length-inPkg.length;$("nImg").textContent=result.images;
+  const todo=rows.filter(r=>r[3]!=="OK");
+  $("none").hidden=todo.length>0;$("tblWrap").hidden=!todo.length;
+  $("rows").innerHTML=todo.sort((a,b)=>(a[3]==="LEFT OUT"?0:1)-(b[3]==="LEFT OUT"?0:1)).map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td><span class="tag ${r[3]==="LEFT OUT"?"LEFT":esc(r[3])}">${r[3]==="LEFT OUT"?"Left out":"Check"}</span></td><td>${esc(r[4])}</td></tr>`).join("");
+  $("dlZip").disabled=!result.quizzes;
+  $("out").hidden=false;
+}
+const base=()=>(xmlFile?.name||"moodle-export").replace(/\.xml$/i,"");
+function save(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+$("dlZip").addEventListener("click",()=>save(new Blob([result.zip],{type:"application/zip"}),base()+"-aoroa-package.zip"));
+$("dlCsv").addEventListener("click",()=>{
+  const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+  const csv=[["quiz","question","moodle_type","status","what_to_do"],...result.rows].map(r=>r.map(q).join(",")).join("\r\n");
+  save(new Blob(["﻿"+csv],{type:"text/csv"}),base()+"-check-list.csv");
+});
+boot();
+}
+</script>
+</body></html>

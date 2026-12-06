@@ -281,6 +281,23 @@ def crossing(request: Request):
     return page("crossing.html") if authed(request) else RedirectResponse("/")
 
 
+@app.get("/convert")
+def convert_page(request: Request):
+    # Conversion runs in the browser (Pyodide); the Moodle export never reaches this server.
+    return page("convert.html") if authed(request) else RedirectResponse("/")
+
+
+CONVERTER_FILES = {"cc_package.py", "moodle2bs.py"}
+
+
+@app.get("/converter/{name}")
+def converter_file(name: str, request: Request):
+    need_auth(request)
+    if name not in CONVERTER_FILES:
+        raise HTTPException(404)
+    return Response((HERE / "converter" / name).read_text(encoding="utf-8"), media_type="text/plain; charset=utf-8")
+
+
 @app.post("/login")
 def login(response: Response, body: dict = Body(...)):
     code = str(body.get("code", ""))
