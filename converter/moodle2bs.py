@@ -179,6 +179,13 @@ class Converter:
                 r.flag(CHECK, "answer order was fixed in Moodle: set 'don't randomise' in Brightspace if it matters")
             r.rows = rows + tail
 
+        elif t == "multichoiceset":
+            r.bs_type = "MS"
+            rows = head("MS") + [["Scoring", "AllOrNothing"]]
+            for a in answers:
+                rows.append(["Option", "1" if frac(a) > 0 else "0", H(None, a), "HTML", H(None, a.find("feedback"))])
+            r.rows = rows + tail
+
         elif t in ("shortanswer", "numerical"):
             r.bs_type = "SA"
             rows = head("SA") + [["InputBox", "1", "40"]]

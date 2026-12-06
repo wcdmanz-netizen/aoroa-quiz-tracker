@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz package import</title>
+<style>
+/* Runs inside Aoroa (Brightspace) as an HTML topic, in the viewer's own session.
+   Sends a quiz package (.zip, IMS Common Cartridge) to Brightspace's course-import API for ONE paper,
+   then follows the import job until it finishes. Uses only documented API routes. */
+:root{--ink:#1b2a22;--mut:#5b6b60;--line:#d9d1bb;--doc:#1f4a37;--paper:#f6f1e3;--bad:#a8321d;--ok:#1d6b3a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--doc);color:#fff;padding:14px 18px}
+header h1{margin:0;font-size:22px}header p{margin:4px 0 0;color:#d7e3d9;font-size:14px}
+main{padding:16px 18px;display:grid;gap:14px;max-width:880px}
+section{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+label{display:grid;gap:4px;font-weight:600;font-size:14px}
+input,button{font:inherit;min-height:44px}
+input[type=text],input[type=number]{padding:8px 10px;border:1px solid #b9b19a;border-radius:6px}
+button{font-weight:600;padding:0 16px;border-radius:6px;border:0;background:var(--doc);color:#fff;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #f2c230;outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.mut{color:var(--mut);font-size:14px}
+.log{font:13px/1.45 ui-monospace,Menlo,monospace;background:#f3efe3;border-radius:6px;padding:8px 10px;max-height:260px;overflow:auto;white-space:pre-wrap}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <h1>Quiz package import</h1>
+  <p>Imports a converted Moodle question bank (quizzes, questions and images) into one Aoroa paper.</p>
+</header>
+<main>
+  <section>
+    <div class="grid">
+      <label for="ou">Paper (org unit) to import into<input id="ou" type="number" inputmode="numeric" required></label>
+      <label for="pkg">Quiz package (.zip)<input id="pkg" type="file" accept=".zip,application/zip"></label>
+    </div>
+    <p class="mut" id="target">Checking the paper…</p>
+    <p class="mut">The package adds a unit with its quizzes. It doesn't change or remove anything already in the paper. Import into a practice paper first and check it there.</p>
+    <button id="go" disabled>Import into this paper</button>
+  </section>
+  <section>
+    <p id="state" class="mut">Nothing imported yet.</p>
+    <div class="log" id="log" aria-live="polite">Ready.</div>
+  </section>
+</main>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const log = (t) => { const l = $('log'); l.textContent += '\n' + new Date().toLocaleTimeString('en-NZ') + '  ' + t; l.scrollTop = l.scrollHeight; };
+let LP = '1.0', LE = '1.0', paperOk = false;
+const xsrf = () => { try { return localStorage.getItem('XSRF.Token') || ''; } catch { return ''; } };
+const guessOu = () => { const m = (document.referrer + ' ' + location.href).match(/[?&]ou=(\d+)|\/(?:home|le\/content|d2l\/le\/lessons)\/(\d+)/); return m ? (m[1] || m[2]) : ''; };
+
+async function versions() {
+  try { const v = await (await fetch('/d2l/api/versions/', {credentials: 'same-origin'})).json();
+    const pick = (c) => (v.find((x) => x.ProductCode === c) || {}).LatestVersion; LP = pick('lp') || LP; LE = pick('le') || LE; } catch {}
+}
+async function checkPaper() {
+  paperOk = false; $('go').disabled = true;
+  const ou = $('ou').value.trim(); if (!ou) { $('target').textContent = 'Enter the paper\'s org unit id (the number in its address).'; return; }
+  try {
+    const r = await fetch(`/d2l/api/lp/${LP}/courses/${ou}`, {credentials: 'same-origin'});
+    if (!r.ok) throw new Error(r.status === 404 ? 'not a paper' : `Aoroa said ${r.status}`);
+    const c = await r.json(); paperOk = true;
+    $('target').textContent = ''; const b = document.createElement('b'); b.textContent = `${c.Name} (${c.Code})`;
+    $('target').append('Importing into: ', b);
+  } catch (e) { $('target').textContent = `Can't use paper ${ou}: ${e.message}.`; }
+  $('go').disabled = !(paperOk && $('pkg').files.length);
+}
+$('ou').addEventListener('change', checkPaper);
+$('pkg').addEventListener('change', () => { $('go').disabled = !(paperOk && $('pkg').files.length); });
+
+$('go').addEventListener('click', async () => {
+  const ou = $('ou').value.trim(), f = $('pkg').files[0]; if (!f || !paperOk) return;
+  $('go').disabled = true; $('state').className = 'mut'; $('state').textContent = 'Uploading…';
+  try {
+    const fd = new FormData(); fd.append('file', f, f.name);
+    const cb = encodeURIComponent(`${location.origin}/d2l/home/${ou}`);
+    const r = await fetch(`/d2l/api/le/${LE}/import/${ou}/imports/?callbackUrl=${cb}`, {method: 'POST', credentials: 'same-origin', headers: {'X-Csrf-Token': xsrf()}, body: fd});
+    if (r.status !== 202 && !r.ok) throw new Error(`Aoroa refused the upload (${r.status})`);
+    const job = (await r.json()).JobToken; log(`Uploaded ${f.name} (${Math.round(f.size / 1024)} KB). Import job ${job} started.`);
+    $('state').textContent = 'Aoroa is importing. This can take several minutes; you can leave this page open.';
+    for (let i = 0; i < 240; i++) {
+      await new Promise((res) => setTimeout(res, 5000));
+      const s = await (await fetch(`/d2l/api/le/${LE}/import/${ou}/imports/${job}`, {credentials: 'same-origin'})).json();
+      if (i % 6 === 0) log(`Status: ${s.Status}`);
+      if (/COMPLETED/i.test(s.Status)) { $('state').className = 'ok'; $('state').textContent = 'Import finished. Open Content and Quizzes in the paper to check it.'; log('Finished.'); break; }
+      if (/FAILED|CANCEL|TIMEOUT/i.test(s.Status)) { $('state').className = 'bad'; $('state').textContent = `Import ${s.Status.toLowerCase()}. Check the paper's import history for details.`; log(`Ended: ${s.Status}`); break; }
+    }
+  } catch (e) { $('state').className = 'bad'; $('state').textContent = e.message; log('Stopped: ' + e.message); }
+  $('go').disabled = !(paperOk && $('pkg').files.length);
+});
+
+versions().then(() => { const g = guessOu(); if (g) $('ou').value = g; checkPaper(); });
+}
+</script>
+</body>
+</html>
