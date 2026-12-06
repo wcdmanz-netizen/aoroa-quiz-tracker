@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import unquote
 from xml.sax.saxutils import escape as x, quoteattr as qa
 
-SUPPORTED = {"multichoice", "multichoiceset", "truefalse"}
+SUPPORTED = {"multichoice", "multichoiceset", "truefalse", "shortanswer", "numerical", "essay"}
 
 
 def t(el, path):
@@ -37,9 +37,11 @@ def safe(s):
 
 
 class Builder:
-    def __init__(self):
+    def __init__(self, quiz_map=None):
+        self.quiz_map = quiz_map
         self.images: dict[str, bytes] = {}      # web_resources path -> bytes
         self.report: list[dict] = []
+        self.notes: list[tuple] = []
 
     def html_of(self, el, prefix):
         if el is None:
@@ -61,6 +63,8 @@ class Builder:
         prefix = f"q{qid}"
         if typ not in SUPPORTED:
             return None, name, typ
+        if typ in ("shortanswer", "numerical", "essay"):
+            return self.text_item(q, name, typ, prefix), name, typ
         answers = q.findall("answer")
         fr = lambda a: float(a.get("fraction", "0") or 0)
         multiple = typ == "multichoiceset" or (typ == "multichoice" and t(q, "single").lower() in ("false", "0"))
@@ -97,16 +101,48 @@ class Builder:
                f'<resprocessing><outcomes><decvar maxvalue="100" minvalue="0" varname="SCORE" vartype="Decimal"/></outcomes>{"".join(conds)}</resprocessing>{"".join(fbs)}</item>')
         return xml, name, typ
 
+    def text_item(self, q, name, typ, prefix):
+        """Short answer / numerical -> cc.fib (exact answers); essay -> cc.essay."""
+        points = t(q, "defaultgrade") or "1"
+        profile = "cc.essay.v0p1" if typ == "essay" else "cc.fib.v0p1"
+        meta = (f'<itemmetadata><qtimetadata><qtimetadatafield><fieldlabel>cc_profile</fieldlabel><fieldentry>{profile}</fieldentry></qtimetadatafield>'
+                f'<qtimetadatafield><fieldlabel>cc_weighting</fieldlabel><fieldentry>{x(points)}</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>')
+        qtext = self.html_of(q.find("questiontext"), prefix)
+        conds = []
+        if typ != "essay":
+            case = "Yes" if t(q, "usecase") == "1" else "No"
+            for a in q.findall("answer"):
+                ans, fr = t(a, "text"), float(a.get("fraction", "0") or 0)
+                if ans and ans != "*" and fr > 0:
+                    if "*" in ans:
+                        self.notes.append((name, "wildcard answer kept as typed; check accepted answers"))
+                    if typ == "numerical" and t(a, "tolerance") not in ("", "0", "0.0"):
+                        self.notes.append((name, "numerical tolerance not carried over"))
+                    conds.append(f'<respcondition continue="No"><conditionvar><varequal respident="{prefix}_r" case="{case}">{x(ans)}</varequal></conditionvar>'
+                                 f'<setvar action="Set" varname="SCORE">{fr:g}</setvar></respcondition>')
+        gen = self.html_of(q.find("generalfeedback"), prefix)
+        fbs = ""
+        if gen:
+            fbs = f'<itemfeedback ident="general_fb"><flow_mat><material><mattext texttype="text/html">{x(gen)}</mattext></material></flow_mat></itemfeedback>'
+            conds.insert(0, '<respcondition continue="Yes"><conditionvar><other/></conditionvar><displayfeedback feedbacktype="Response" linkrefid="general_fb"/></respcondition>')
+        return (f'<item ident="{prefix}" title={qa(name)}>{meta}<presentation><material><mattext texttype="text/html">{x(qtext)}</mattext></material>'
+                f'<response_str ident="{prefix}_r" rcardinality="Single"><render_fib><response_label ident="{prefix}_l"/></render_fib></response_str></presentation>'
+                f'<resprocessing><outcomes><decvar maxvalue="100" minvalue="0" varname="SCORE" vartype="Decimal"/></outcomes>{"".join(conds)}</resprocessing>{fbs}</item>')
+
     def build(self, src: Path, out: Path, unit: str, only: str, suffix: str):
         root = ET.parse(src).getroot()
         cats: dict[str, list] = {}
         cat, n = "", 0
+        by_name = {}
         for q in root.iter("question"):
             if q.get("type") == "category":
                 cat = clean_cat(t(q, "category/text")) or cat
                 continue
             n += 1
+            by_name.setdefault(t(q, "name/text"), q)
             cats.setdefault(cat or "General", []).append(q)
+        if self.quiz_map:                                   # one quiz per real Moodle quiz, in its own order
+            cats = {q["name"]: [by_name[nm] for nm in q["names"] if nm in by_name] for q in self.quiz_map}
         quizzes = []
         # Chapter order, not Moodle's export order ("2." before "10.")
         natural = lambda k: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", k)]
@@ -161,12 +197,23 @@ def main(argv=None):
     ap.add_argument("--unit", default="Automation testing")
     ap.add_argument("--only", default="", help="only categories whose name starts with this")
     ap.add_argument("--title-suffix", default="")
+    ap.add_argument("--quiz-map", type=Path, help="JSON list of {name, cmid, names:[question names]} to rebuild real quizzes")
+    ap.add_argument("--report", type=Path, help="write per-quiz JSON of questions left out")
     a = ap.parse_args(argv)
-    b = Builder()
+    b = Builder(json.loads(a.quiz_map.read_text(encoding="utf-8")) if a.quiz_map else None)
     quizzes = b.build(a.src, a.out, a.unit, a.only, a.title_suffix)
     left = [r for r in b.report if not r["included"]]
     print(json.dumps({"quizzes": len(quizzes), "questions": sum(len(i) for _, _, i in quizzes),
                       "left_out": len(left), "images": len(b.images), "package": str(a.out)}))
+    if a.report:
+        per = {}
+        for r in b.report:
+            per.setdefault(r["quiz"], {"included": 0, "left_out": []})
+            if r["included"]: per[r["quiz"]]["included"] += 1
+            elif r["type"] != "description": per[r["quiz"]]["left_out"].append([r["question"], r["type"]])
+        for qn, note in b.notes:
+            per.setdefault("_notes", []).append([qn, note]) if False else None
+        a.report.write_text(json.dumps({"quizzes": per, "notes": b.notes}, indent=1), encoding="utf-8")
     for r in left[:20]:
         print("  left out:", r["quiz"], "|", r["question"], "|", r["type"], file=sys.stderr)
 
