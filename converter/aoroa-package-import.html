@@ -121,8 +121,10 @@ async function linkGrades(ou, ids, hidden) {
     try {
       const q = await getJson(`/d2l/api/le/${LE}/${ou}/quizzes/${id}`);
       if (q.GradeItemId) { ok++; continue; }
-      const qs = await getJson(`/d2l/api/le/${LE}/${ou}/quizzes/${id}/questions/`);
-      const pts = (qs.Objects || []).reduce((t, o) => t + (o.Points || 0), 0) || 1;
+      let pts = 0, url = `/d2l/api/le/${LE}/${ou}/quizzes/${id}/questions/`, pg = 0;   // the API pages questions 20 at a time
+      while (url && pg++ < 100) { const qs = await getJson(url); pts += (qs.Objects || []).reduce((t, o) => t + (o.Points || 0), 0);
+        url = qs.Next ? new URL(qs.Next, location.origin).pathname + new URL(qs.Next, location.origin).search : ''; }
+      pts = pts || 1;
       const name = q.Name.replace(/[\/\\"*<>+=|,%]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
       const gr = await fetch(`/d2l/api/le/${LE}/${ou}/grades/`, {method: 'POST', credentials: 'same-origin', headers: H(), body: JSON.stringify({MaxPoints: pts, CanExceedMaxPoints: false,
         IsBonus: false, ExcludeFromFinalGradeCalculation: false, GradeSchemeId: null, Name: name, ShortName: '', GradeType: 'Numeric', CategoryId: 0,
