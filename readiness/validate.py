@@ -94,6 +94,9 @@ def validate(code):
         if SKIP.search(name):
             check(name, "Not migrated", "INFO", "Marked TEST / DO NOT USE in Moodle 2026.")
             continue
+        if not q["visible"]:
+            check(name, "Not migrated", "INFO", "Hidden from students in Moodle 2026, so not moved.")
+            continue
         c27 = next((c for c in tgt["cms"] if c["module"] == "quiz" and c["name"] == name), None)
         if not c27:
             check(name, "Copied into MedMoodle 2027", "FAIL", "No quiz with this name in the 2027 course.")
