@@ -442,6 +442,16 @@ function buildItems(P, live) {
       opts: [['hide', 'Hide it'], ['keep', 'Keep']], sug: 'hide', act: {when: 'hide', label: 'hide', run: () => hideTopic(live, t.id)}});
     if (/^https?:\/\/medschool\.otago\.ac\.nz/i.test(t.url)) items.push({key: 'ext:' + t.id, sec: 'tidy', group: 'Plain links into MedMoodle', title: t.title, sub: t.url,
       opts: [['replace', 'Replace with an LTI link'], ['keep', 'Keep']], sug: 'replace', task: {when: 'replace', text: `Replace the plain MedMoodle link "${t.title}" with an LTI link`}});
+    // Links that go nowhere in 2027: quiz quicklinks (quizzes are not copied: they stay in MedMoodle) and Moodle link codes the import left behind.
+    const where = t.path.join(' / ') + (t.hidden ? ' · hidden from students' : '');
+    if (/type=quiz\b/i.test(t.url) && !(live.quizzes || []).length)
+      items.push({key: 'dead:' + t.id, sec: 'tidy', group: 'Links that go nowhere', title: t.title, sub: `Aoroa quiz link · ${where}. The quiz was not copied: Med quizzes stay in MedMoodle (see Quizzes).`,
+        opts: [['remove', 'Remove the dead link'], ['keep', 'Keep for now']], sug: 'remove', act: {when: 'remove', label: 'remove', run: () => deleteTopic(live, t.id)}});
+    if (/\$@[A-Z]+\*?\d*@\$/.test(t.url))
+      items.push({key: 'dead:' + t.id, sec: 'tidy', group: 'Links that go nowhere', title: t.title, sub: `Moodle link code left by the import (${t.url.match(/\$@[^@]+@\$/)[0]}) · ${where}`,
+        opts: [['task', 'Fix by hand'], ['remove', 'Remove it'], ['keep', 'Keep']], sug: 'task',
+        task: {when: 'task', text: `Fix the link "${t.title}" (${t.path.join(' / ')}): it still points at a MedMoodle course`},
+        act: {when: 'remove', label: 'remove', run: () => deleteTopic(live, t.id)}});
   });
   return items;
 }
@@ -555,6 +565,13 @@ async function hideTopic(live, id) {
   await api('PUT', LE + live.ou + '/content/topics/' + id, JSON.stringify(Object.assign(t, {IsHidden: true})), 'application/json');
   return 'hidden';
 }
+async function deleteTopic(live, id) {
+  await api('DELETE', LE + live.ou + '/content/topics/' + id);
+  return 'removed';
+}
+async function quizNames(ou) {
+  try { return (await api('GET', LE + ou + '/quizzes/')).Objects.map(q => q.Name); } catch (e) { return null; }
+}
 async function createQuizLink(live, name, uuid) {
   const l = await api('POST', LE + 'ltiadvantage/links/orgunit/' + live.ou + '/', JSON.stringify({DeploymentId: MEDMOODLE_DEPLOYMENT, IsEnabled: true, Name: name,
     Description: '', URL: MOODLE + '/enrol/lti/launch.php', Type: 1, Height: null, Width: null, CustomParameters: [{Name: 'id', Value: uuid}]}), 'application/json');
@@ -577,9 +594,9 @@ function tasks(items) {
 
 // ---------- screens ----------
 function crumbs(html) { $('#crumbs').innerHTML = html; }
-async function home() {
+async function home(reread = true) {
   S.paper = null; crumbs('');
-  S.org = (await Store.read('_org')) || {types: {}, progress: {}};
+  if (reread || !S.org) S.org = (await Store.read('_org')) || {types: {}, progress: {}};
   const pr = S.org.progress || {};
   const q = (S.filter || '').toLowerCase(), view = S.view || 'work';
   const list = S.data.papers.filter(p => VIEWS[view].test(p) && (!q || (p.code + ' ' + p.name + ' ' + (p.jira ? p.jira.key + ' ' + p.jira.status : '')).toLowerCase().includes(q)))
@@ -608,7 +625,7 @@ async function home() {
     </tbody></table>
     <details class="small muted" style="margin-top:20px"><summary>Testing</summary><p>Send all changes to one practice course instead of each paper's 2027 course:
       <input type="text" id="testou" placeholder="course id" size="8" value="${S.test || ''}"> <button id="teston">Use</button></p></details>`;
-  $('#filter').oninput = e => { S.filter = e.target.value; clearTimeout(S.ft); S.ft = setTimeout(() => home().then(() => { const f = $('#filter'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }), 250); };
+  $('#filter').oninput = e => { S.filter = e.target.value; clearTimeout(S.ft); S.ft = setTimeout(() => home(false).then(() => { const f = $('#filter'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }), 250); };
   document.querySelectorAll('tr.click').forEach(tr => tr.onclick = e => { if (!e.target.closest('a')) openPaper(tr.dataset.code); });
   document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { S.view = b.dataset.v; home(); });
   $('#types').onclick = typesScreen;
@@ -648,10 +665,10 @@ async function openPaper(code) {
   if (!ou) { $('#app').innerHTML = `<h2>${esc(P.name)}</h2><div class="banner err">There is no 2027 Aoroa course for ${esc(P.code)} yet. It needs creating before anything can move.</div>`; return; }
   $('#app').innerHTML = '<p class="muted">Reading the 2027 course, its staging copy and links…</p>';
   try {
-    const [target, stg, links, course, saved, org] = await Promise.all([toc(ou), P.staging ? toc(P.staging) : null, ltiLinks(ou),
-      api('GET', LP + 'courses/' + ou), Store.read(storeKey(code)), Store.read('_org')]);
+    const [target, stg, links, course, saved, org, quizzes] = await Promise.all([toc(ou), P.staging ? toc(P.staging) : null, ltiLinks(ou),
+      api('GET', LP + 'courses/' + ou), Store.read(storeKey(code)), Store.read('_org'), quizNames(ou)]);
     S.org = org || {types: {}, progress: {}};
-    S.live = {ou, target, stg, links, course, base: '/content/enforced/' + ou + '-' + course.Code + '/'};
+    S.live = {ou, target, stg, links, course, quizzes: quizzes || ['(could not read quizzes)'], base: '/content/enforced/' + ou + '-' + course.Code + '/'};
     S.store = saved || {paper: code, items: {}, log: []};
     S.items = buildItems(P, S.live);
     renderPaper();
@@ -740,8 +757,8 @@ function confirmApply(acts) {
     }
     await saveNow(entries); S.busy = false;
     log.textContent += 'Finished. Re-reading the course…\n';
-    const [target, links] = await Promise.all([toc(S.live.ou), ltiLinks(S.live.ou)]);
-    Object.assign(S.live, {target, links, pages: null}); S.items = buildItems(S.paper, S.live);
+    const [target, links, quizzes] = await Promise.all([toc(S.live.ou), ltiLinks(S.live.ou), quizNames(S.live.ou)]);
+    Object.assign(S.live, {target, links, quizzes: quizzes || ['(could not read quizzes)'], pages: null}); S.items = buildItems(S.paper, S.live);
     setTimeout(renderKeepScroll, 600);
   };
 }
