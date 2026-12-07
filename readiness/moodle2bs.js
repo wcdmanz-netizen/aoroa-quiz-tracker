@@ -169,7 +169,7 @@
                   AssociatedTool: null, IsHidden: false}), J);
                 await call('PUT', LE + ou + '/dropbox/folders/' + folder.Id, JSON.stringify(Object.assign(f, {GradeItemId: g.Id})), J).catch(e => notes.push('grade link failed'));
               } else notes.push(a.gradetype === 'scale' ? 'Moodle graded on a scale: set the grade scheme' : 'not graded');
-              await call('POST', LE + ou + '/content/modules/' + unit + '/structure/', JSON.stringify(topic(it.name, 3, `/d2l/lms/dropbox/user/folder_submit_files.d2l?db=${folder.Id}&ou=${ou}`, !it.visible)), J);
+              await call('POST', LE + ou + '/content/modules/' + unit + '/structure/', JSON.stringify(topic(it.name, 3, `/d2l/common/dialogs/quickLink/quickLink.d2l?ou=${ou}&type=dropbox&rCode=${String(folder.ActivityId || '').split('/').pop()}`, !it.visible)), J);   // Brightspace's own assignment link: works for staff and students
               if (a.availability && a.availability !== '{"op":"&","c":[],"showc":[]}' && /"c":\[\{/.test(a.availability)) notes.push('Moodle restriction not recreated');
               row.result = notes.some(x => /restriction|scale|failed/.test(x)) ? 'partial' : 'replicated'; row.detail = ['assignment, dates +364'].concat(notes).join('; ');
             } else if (it.module === 'quiz') {
