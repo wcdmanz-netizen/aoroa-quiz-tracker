@@ -16,6 +16,9 @@ MOODLE = "https://medschool.otago.ac.nz"
 JIRA = "https://otagouni.atlassian.net/browse/"
 WIZARD = AOROA + "/d2l/le/lessons/27981/topics/903698"
 TEMPLATE_HINT = re.compile(r"^\S.* \| ")  # template units are "Te reo | English", e.g. "Akoraka | Lectures"
+# The order every finished Med paper uses (2027d2_Ethics, 2027d2_PEOLC, 2027d3_Renal, 2027d4_ProfPrac, Dec 2026).
+MED_ORDER = ["Mea Hirahira | Essentials", "Aromatawai | Assessments", "Akoraka | Lectures", "Akoraka Tauira | Tutorials",
+             "Taiwhaka | Labs", "Rauemi | Resources"]
 
 
 def topic(ou, tid, text):
@@ -78,21 +81,44 @@ def build(code, d, chk, paper):
         for s in subs:
             w(f"  - {s}")
 
-    # Structure first: it decides where everything else goes.
-    if roots and sum(bool(TEMPLATE_HINT.match(r)) for r in roots) < len(roots) / 2:
-        n += 1
-        w(f"### {n}. Structure (by hand, do this first)")
-        w("")
-        task("Move the content into the template units. This course still uses last year's units: " + ", ".join(roots[:-2] if len(roots) > 2 else roots)
-             + ". Agree the target layout with the paper's academic first, using a finished paper such as OPH as the model. Then move topics in Aoroa (Content → drag, or Move to).")
-        w("")
+    # Start with the people: every finished Med paper began with a meeting with its convenors.
+    n += 1
+    w(f"### {n}. Meet the convenors (do this first)")
+    w("")
+    conv = chk.get("convenors") or []
+    task(f"Book a meeting with the paper co-ordinators{' (' + ', '.join(conv) + ')' if conv else ''} and the ELFs. Walk them through this list and agree "
+         "the layout, what to keep from 2026, and who makes changes after handover. Finished papers (Ethics, Cases, PEOLC, Renal) were all migrated to the convenors' requirements this way.")
+    w("")
+
+    # Structure: finished papers all use the Med order, Essentials first, unused template units hidden.
+    n += 1
+    w(f"### {n}. Structure (by hand)")
+    w("")
+    legacy = [r for r in roots if not TEMPLATE_HINT.match(r)]
+    task("Arrange [Content](" + f"{AOROA}/d2l/le/lessons/{ou}" + ") in the order finished Med papers use: " + " → ".join(f"**{u}**" for u in MED_ORDER)
+         + ". Hide template units the paper doesn't use; don't delete them.")
+    if legacy and len(legacy) >= len(roots) / 2:
+        task("Move the content out of last year's units into the template units: " + ", ".join(legacy) + ". Hide any unit kept only for reference.")
     if "Mea Hirahira | Essentials" in roots and roots[0] != "Mea Hirahira | Essentials":
-        if not (n and roots and sum(bool(TEMPLATE_HINT.match(r)) for r in roots) < len(roots) / 2):
-            n += 1
-            w(f"### {n}. Layout (by hand)")
-            w("")
-        task(f"Drag **Mea Hirahira | Essentials** to the top of [Content]({AOROA}/d2l/le/lessons/{ou}). It was added at the bottom.")
-        w("")
+        task("Drag **Mea Hirahira | Essentials** to the top. It was added at the bottom.")
+    w("")
+
+    # Essentials kit: every finished Med paper has the same pages and tools; the copy only added empty units.
+    n += 1
+    w(f"### {n}. Essentials and Assessments kit (by hand, drafts below)")
+    w("")
+    w("Every finished Med paper has the same kit. Copy each page from a finished paper such as "
+      f"[2027d2_Ethics]({AOROA}/d2l/le/lessons/43546) and fill in this paper's details.")
+    w("")
+    kit = chk.get("kit") or {}
+    task("**Te Tirohaka Whānui | Overview** page: what the module covers." + (f" Draft: {kit['overview']}" if kit.get("overview") else ""))
+    task("**Mōhiohio Aromatawai | Assessments Information** page: a table of each assessment, its type, whether it is required, and its due date.",
+         kit.get("assessments", []))
+    task("**Tākata | People** page: the first point of contact." + (f" From Jira: {', '.join(conv)}." if conv else ""))
+    task("**Kā Pātai Auau | FAQs** page.")
+    task("**EchoVideo Section** and **eReserve** (Add Existing → External Tool) in Essentials, and **EchoVideo Section** in **Akoraka | Lectures**.")
+    task("**OSCE History** (External Tool) in **Aromatawai | Assessments**.")
+    w("")
 
     if pages:
         n += 1
@@ -161,10 +187,12 @@ def build(code, d, chk, paper):
     ren = [i for i in by("ren:")]
     if d["dated"] or ren:
         n += 1
-        w(f"### {n}. Titles with last year's dates (by hand, or wizard → Tidy-up)")
+        w(f"### {n}. Last year's lectures (by hand)")
         w("")
         if d["dated"]:
-            task(f"Update {len(d['dated'])} titles from the 2027 timetable. Each carries a 2026 date (yyyymmdd) that should become the 2027 lecture date.",
+            task(f"Move these {len(d['dated'])} lectures into a hidden unit called **2026 Lectures**, as Renal, PEOLC and Ethics did. "
+                 "Don't rename them: this year's recordings arrive through the **EchoVideo Section** in **Akoraka | Lectures**. "
+                 "Unhide any the convenors want students to keep.",
                  [topic(ou, t_id, t) for t_id, t in d["dated"]])
         for i in ren:
             task(f"{topic(ou, tid(i['k']), i['t'])}: rename for 2027, or keep it if the year is part of the resource's name.")
@@ -185,6 +213,8 @@ def build(code, d, chk, paper):
     w("")
     for line in chk["final"]:
         task(line)
+    task("Send the convenors a handover email: what was done, any outstanding tasks, and who makes changes from now on. Note it on the Jira ticket "
+         "(finished papers say, for example, *Module convenor and other educators are happy with the migration. Handover email sent.*)")
     task(f"In the wizard's **Finish** tab, tick **Reviewed**, then move [{j.get('key', 'the Jira ticket')}]({JIRA}{j.get('key', '')}) to *Awaiting Academic Sign-off*.")
     w("")
     w("## Sign-off")
