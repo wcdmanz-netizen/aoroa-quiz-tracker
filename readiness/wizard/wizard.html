@@ -74,6 +74,127 @@ const ENABLE_QUIZ_LINKS = false; // switch on once tested on one Med paper
 const HOMES = ['Aoroa Surveys', 'Aoroa Checklist', 'Aoroa Groups with self-enrol', 'Aoroa Zoom link', 'Turnitin in an Aoroa assignment',
   'Aoroa certificates', 'Aoroa discussions', 'MedSchool (booking into sessions)', 'Stays in MedMoodle, linked by LTI', 'Not migrated'];
 
+// Whole-course copy from staging (Aoroa's copy job, as the paper-rollover tool uses). Quizzes and the question
+// library stay out: Med quizzes stay in MedMoodle. Grade settings stay out so the 2027 schemes are kept.
+const COPY_COMPONENTS = ['Content', 'CourseFiles', 'Dropbox', 'Discussions', 'Grades', 'Rubrics', 'ReleaseConditions', 'IntelligentAgents',
+  'Checklists', 'Surveys', 'SelfAssessments', 'Schedule', 'Links', 'Glossary', 'Faq', 'Groups', 'LtiLink', 'LtiTP', 'Awards', 'Competencies',
+  'LearningOutcomes', 'CompletionTracking', 'AttendanceRegisters'];
+const COPY_OFFSET_DAYS = 364; // keeps every date on the same weekday
+
+/* Page converter from the paper-rollover tool (paper-rollover.html), copied unchanged apart from a renamed helper. */
+// ==CONVERTER START==
+const V5_HEAD = `<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+<title>{{TITLE}}</title>
+<script type="module" src="/shared/D2L/Courseware_HTML_Templates/V5/latest/_assets/js/global.min.js"><\/script>
+<script src="/shared/D2L/Courseware_HTML_Templates/V5/latest/_assets/js/otago.js"><\/script>
+<script defer src="https://templates.lcs.brightspace.com/lib/assets/js/scripts.min.js"><\/script>
+<link rel="stylesheet" href="/shared/D2L/Courseware_HTML_Templates/V5/latest/_assets/css/global.min.css">
+<link rel="stylesheet" href="/shared/D2L/Courseware_HTML_Templates/V5/latest/_assets/css/otago.min.css">
+<link rel="stylesheet" href="/shared/HTML-Template-Library/HTML-Templates-V5/css/custom.css">
+<link rel="stylesheet" href="/d2l/le/contentstyler/6606/files/View">
+<link rel="stylesheet" href="https://s.brightspace.com/lib/fonts/0.6.1/fonts.css">
+`;
+const V5_BODY_OPEN = `<div class="courseware-container-fluid courseware-themes"><header class="courseware-layout-header">
+<div class="courseware-layout-header-image-wrapper"><img src="/shared/HTML-Template-Library/HTML-Templates-V5/img/Tohu.svg" alt="Logo"></div>
+</header>
+<div class="courseware-layouts-content-wrapper">
+`;
+const V5_FOOTER = `
+<div><footer class="mceNonEditable"><!-- To add static year, add data-year attribute with the year in quotes. Ex. data-year="2023" --><!-- By default, will dynamically append current year --><!-- <p class="courseware-helper-client-copyright mceEditable">© [Client] </p> -->
+<p style="align-self: flex-end;"><img src="/shared/HTML-Template-Library/HTML-Templates-V5/img/logo.png" alt="logo"></p>
+</footer></div>
+</div>
+</div>`;
+
+const OLD_HEAD_ASSETS = ["templates.lcs.brightspace.com/lib/assets/css/styles.min.css", "s.brightspace.com/lib/fonts/"];
+const SAFE_CLASS = /^(courseware-|mce|d2l-)/;
+const GENERIC_TITLES = new Set(["", "basic page", "untitled", "untitled document"]);
+
+function detectTemplate(raw, doc) {
+  if (raw.includes("Courseware_HTML_Templates/V5") || doc.querySelector(".courseware-container-fluid")) return "v5";
+  if (raw.includes("templates.lcs.brightspace.com/lib/assets/css")) return "old";
+  return "unknown";
+}
+
+function normalisePath(p) {
+  const [base, ...q] = p.split("?");
+  const out = [];
+  for (const seg of base.split("/")) {
+    if (seg === "..") out.pop();
+    else if (seg !== ".") out.push(seg);
+  }
+  return out.join("/") + (q.length ? "?" + q.join("?") : "");
+}
+
+function escapeHtmlV5(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function pickTitle(doc, fallback) {
+  const t = doc.querySelector("title");
+  const tt = t ? t.textContent.trim() : "";
+  if (!GENERIC_TITLES.has(tt.toLowerCase())) return tt;
+  for (const sel of ["h1", "h2"]) {
+    const h = doc.querySelector(sel);
+    const text = h ? h.textContent.replace(/\s+/g, " ").trim() : "";
+    if (text) return text.slice(0, 80);
+  }
+  return fallback || "Page";
+}
+
+/* Returns {template, status, flags:[{level,text}], html, title}.
+   status: converted | already_v5 | skipped_unknown */
+function convertPage(raw, opts) {
+  const { fromPath = "", toPath = "", convertUnknown = false, fallbackTitle = "" } = opts || {};
+  const doc = new DOMParser().parseFromString(raw, "text/html");
+  const template = detectTemplate(raw, doc);
+  const flags = [];
+  const review = text => flags.push({ level: "review", text });
+  const info = text => flags.push({ level: "info", text });
+
+  const unknown = new Set();
+  doc.body.querySelectorAll("[class]").forEach(el => el.classList.forEach(c => { if (!SAFE_CLASS.test(c)) unknown.add(c); }));
+  if (unknown.size) review("Classes the V5 template won't style: " + [...unknown].sort().join(", "));
+  if (doc.body.querySelector("script")) review("Has a script in the page body");
+  if (doc.body.querySelector("style")) review("Has a <style> block in the page body");
+
+  if (template === "v5") return { template, status: "already_v5", flags, html: null };
+
+  doc.head.querySelectorAll("link,script,style").forEach(el => {
+    const ref = el.getAttribute("href") || el.getAttribute("src") || `inline <${el.tagName.toLowerCase()}>`;
+    if (!OLD_HEAD_ASSETS.some(a => ref.includes(a))) review("Will lose head item: " + ref);
+  });
+
+  if (template === "unknown" && !convertUnknown) return { template, status: "skipped_unknown", flags, html: null };
+
+  let changed = 0;
+  doc.querySelectorAll("[src],[href]").forEach(el => {
+    for (const a of ["src", "href"]) {
+      const v = el.getAttribute(a);
+      if (!v) continue;
+      let nv = v;
+      if (fromPath && toPath && fromPath !== toPath) nv = nv.split(fromPath).join(toPath);
+      if (nv.startsWith("/content/enforced/") && /\/\.{1,2}\//.test(nv)) nv = normalisePath(nv);
+      if (nv !== v) { el.setAttribute(a, nv); changed++; }
+    }
+  });
+  if (changed) info(`${changed} link${changed === 1 ? "" : "s"} pointed at the 2027 paper`);
+  if (doc.body.getAttribute("style")) info("Old page-wide font and colour removed");
+
+  const title = pickTitle(doc, fallbackTitle);
+  const html = "<!DOCTYPE html>\n<html lang=\"en\"><head>\n" + V5_HEAD.replace("{{TITLE}}", escapeHtmlV5(title)) +
+    "</head><body>" + V5_BODY_OPEN + doc.body.innerHTML + V5_FOOTER + "</body></html>";
+
+  const toFolder = (toPath.match(/\/content\/enforced\/([^/]+)\//) || [])[1];
+  const others = new Set();
+  for (const m of html.matchAll(/\/content\/enforced\/([^/"'\s?#]+)\//g)) if (m[1] !== toFolder) others.add(decodeURIComponent(m[1]));
+  if (others.size) review("Still links to another paper: " + [...others].join(", "));
+
+  return { template, status: "converted", flags, html, title };
+}
+// ==CONVERTER END==
+
 // ---------- helpers ----------
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -98,7 +219,12 @@ function matcher(titles) {
 async function api(method, url, body, type) {
   const headers = {'X-Csrf-Token': localStorage['XSRF.Token'] || ''};
   if (type) headers['Content-Type'] = type;
-  const r = await fetch(url, {method, headers, body, cache: 'no-store', credentials: 'same-origin'});
+  let r;
+  for (let i = 0; i < 6; i++) {  // Aoroa asks clients to slow down with 429/503 (as in the rollover tool)
+    r = await fetch(url, {method, headers, body, cache: 'no-store', credentials: 'same-origin'});
+    if (r.status !== 429 && r.status !== 503) break;
+    await new Promise(res => setTimeout(res, 1500 * (i + 1)));
+  }
   const t = await r.text();
   if (!r.ok) { const e = new Error(`${method} ${url.replace(/^.*\/api\//, '')}: ${r.status} ${t.slice(0, 200)}`); e.status = r.status; throw e; }
   try { return JSON.parse(t); } catch (e) { return t; }
@@ -181,6 +307,7 @@ function decide(key, value, note) {
   const it = S.store.items[key] || {};
   S.store.items[key] = Object.assign(it, {d: value, by: S.me, at: now()}, note !== undefined ? {note} : {});
   S.dirty.add(key); scheduleSave();
+  if (key === 'setup:wholecopy') S.items = buildItems(S.paper, S.live);
 }
 function scheduleSave() { clearTimeout(saveTimer); $('#saving') && ($('#saving').textContent = 'Saving…'); saveTimer = setTimeout(saveNow, 900); }
 async function saveNow(extraLog) {
@@ -207,7 +334,7 @@ async function saveNow(extraLog) {
 // ---------- building the work list for one paper ----------
 const SECTIONS = [
   ['setup', 'Set-up'], ['staging', 'Copy from staging'], ['moodle', 'Not in staging'], ['quiz', 'Quizzes'],
-  ['decide', 'Activity decisions'], ['tidy', 'Tidy-up'], ['finish', 'Finish']];
+  ['decide', 'Activity decisions'], ['pages', 'Pages'], ['tidy', 'Tidy-up'], ['finish', 'Finish']];
 function buildItems(P, live) {
   const items = [], {target, stg} = live;
   const inTarget = matcher(target.topics.map(t => t.title).concat(target.topics.map(t => decodeURIComponent(t.url.split('/').pop()))).concat(target.mods.map(m => m.title)));
@@ -218,6 +345,14 @@ function buildItems(P, live) {
   TEMPLATE_SECTIONS.forEach(s => items.push({key: 'setup:' + norm(s), sec: 'setup', title: `Section "${s}"`,
     sub: 'Med template section, as in finished papers (e.g. OPH).', done: tops.includes(norm(s)), doneNote: 'already in the course',
     opts: [['add', 'Add the section'], ['skip', 'Not needed']], sug: 'add', act: {when: 'add', label: 'create section', run: () => ensurePath(live, [s])}}));
+  // Whole-course copy for a paper that hasn't started (or always in test mode)
+  const whole = S.store.items['setup:wholecopy'] || {};
+  const wholePending = whole.d === 'copy' && !whole.applied;
+  if (stg && (!target.topics.length || S.test || whole.d)) items.unshift({key: 'setup:wholecopy', sec: 'setup', title: 'Copy the whole staging course into 2027',
+    sub: `One Aoroa copy job: content, files, forums, assignments, grade items, rubrics, links and release conditions. Quizzes and the question library are left out (they stay in MedMoodle). Dates move ${COPY_OFFSET_DAYS} days. Sections the 2027 course already has are not duplicated.` +
+      (target.topics.length ? ' <span class="tag warn">the 2027 course already has content: copying item by item avoids duplicates</span>' : ''), raw: true,
+    opts: [['copy', 'Copy the whole course'], ['items', 'Copy item by item instead']], sug: target.topics.length ? 'items' : 'copy',
+    act: {when: 'copy', label: 'copy whole course', run: () => courseCopy(live, P.staging)}});
   // Copy from staging
   if (stg) stg.topics.forEach(t => {
     const fileName = decodeURIComponent(t.url.split('/').pop());
@@ -231,8 +366,23 @@ function buildItems(P, live) {
       done: !!there, doneNote: 'already in the 2027 course' + (there && norm(there) !== norm(t.title) ? ' as "' + there + '"' : ''),
       opts: isFile ? [['copy', 'Copy into 2027'], ['skip', "Don't copy"]] : [['hand', "I'll add it by hand"], ['skip', 'Not needed']],
       sug: wasHidden ? 'skip' : isFile ? 'copy' : 'hand',
-      act: isFile ? {when: 'copy', label: 'copy file', run: () => copyFile(live, P.staging, t)} : null,
+      act: isFile && !wholePending ? {when: 'copy', label: 'copy file', run: () => copyFile(live, P.staging, t)} : null,
+      covered: wholePending,
       task: isFile ? null : {when: 'hand', text: `Add "${t.title}" (${t.type}) in ${t.path.join(' / ')}`}});
+  });
+  // Pages (read when the Pages step is first opened)
+  if (live.pages) live.pages.forEach(pg => {
+    const r = pg.result, moodle = /^(label|page)_\d+\.html?$/i.test(pg.file);
+    const kind = r.template === 'v5' ? 'V5 template' : r.template === 'old' ? 'old template' : moodle ? 'Moodle import' : 'no template';
+    const flags = (r.flags || []).filter(f => f.level === 'review').map(f => f.text);
+    if (pg.stagingLinks) items.push({key: 'lnk:' + pg.id, sec: 'pages', group: 'Links that still point at the staging course', title: pg.title,
+      sub: `${pg.stagingLinks} link(s) to ${pg.stagingPath}`, opts: [['fix', 'Point them at 2027'], ['leave', 'Leave']], sug: 'fix',
+      act: {when: 'fix', label: 'fix links', run: () => fixLinks(live, pg)}});
+    if (r.template === 'v5') return items.push({key: 'page:' + pg.id, sec: 'pages', group: 'Pages', title: pg.title, sub: pg.file, done: true, doneNote: 'already on the V5 template'});
+    items.push({key: 'page:' + pg.id, sec: 'pages', group: 'Pages: ' + kind, title: pg.title, preview: pg.id,
+      sub: [pg.file + ' · ' + pg.path.join(' / '), ...flags.map(f => '⚑ ' + f), pg.linkedFrom ? `⚑ ${pg.linkedFrom} other page(s) link to this file: converting saves a new copy, so check those links` : ''].filter(Boolean).join('\n'),
+      opts: [['convert', 'Convert to V5'], ['leave', 'Leave as is']], sug: !S.test && (r.template === 'old' || moodle) ? 'convert' : null, // no suggestions on a practice course's own pages
+      act: {when: 'convert', label: 'convert page', run: () => convertTopic(live, pg)}});
   });
   // Not in staging (Moodle only)
   P.acts.filter(a => a.v && a.s === 'missing' && !a.stg && !['quiz', 'decide'].includes(a.g)).forEach(a => {
@@ -324,12 +474,76 @@ async function copyFile(live, src, t) {
   const d = await api('GET', LE + src + '/content/topics/' + t.id);
   const r = await fetch(LE + src + '/content/topics/' + t.id + '/file', {cache: 'no-store'});
   if (!r.ok) throw new Error('could not read the staging file (' + r.status + ')');
-  const blob = await r.blob();
+  let blob = await r.blob();
   const rel = decodeURIComponent(d.Url.replace(/^\/content\/enforced\/[^/]+\//, ''));
+  const srcBase = (d.Url.match(/^\/content\/enforced\/[^/]+\//) || [])[0];
+  if (/\.html?$/i.test(rel) && srcBase) { // point the page's own links at the 2027 course, not staging
+    const txt = await blob.text(); if (txt.includes(srcBase)) blob = new Blob([txt.split(srcBase).join(live.base)], {type: 'text/html'}); }
   const mod = await ensurePath(live, t.path);
   const m = multipart([{json: topicData(d.Title, live.base + rel, d.IsHidden)}, {name: rel.split('/').pop(), type: blob.type, blob}]);
   const made = await api('POST', LE + live.ou + '/content/modules/' + mod + '/structure/', m.body, m.type);
   return `copied (${(blob.size / 1e6).toFixed(1)} MB) → topic ${made.Id}`;
+}
+async function courseCopy(live, src) {
+  const before = await api('GET', LE + live.ou + '/content/root/');
+  const job = await api('POST', LE + 'import/' + live.ou + '/copy/', JSON.stringify({SourceOrgUnitId: +src, Components: COPY_COMPONENTS,
+    CallbackUrl: null, DaysToOffsetDates: COPY_OFFSET_DAYS}), 'application/json');
+  const t0 = Date.now(); let status = 'PENDING';
+  while (!['COMPLETE', 'COMPLETE_WITH_ERRORS', 'FAILED', 'CANCELLED'].includes(status)) {
+    if (Date.now() - t0 > 45 * 60e3) throw new Error('copy still running after 45 minutes: check Import/Export/Copy Components in the course');
+    await new Promise(r => setTimeout(r, 5000));
+    status = (await api('GET', LE + 'import/' + live.ou + '/copy/' + encodeURIComponent(job.JobToken))).Status;
+    const lg = document.getElementById('log'); if (lg) lg.textContent += `  copy job: ${status.toLowerCase()} (${Math.round((Date.now() - t0) / 1000)} s)\n`;
+  }
+  if (status === 'FAILED' || status === 'CANCELLED') throw new Error('Aoroa reports the copy as ' + status.toLowerCase());
+  // Sections the course already had: remove the copied duplicate if it came across empty, otherwise leave it for a person.
+  const after = await api('GET', LE + live.ou + '/content/root/'), had = new Map(before.map(m => [norm(m.Title), m.Id]));
+  const notes = [];
+  for (const m of after.filter(m => !before.some(b => b.Id === m.Id) && had.has(norm(m.Title)))) {
+    const inside = await api('GET', LE + live.ou + '/content/modules/' + m.Id + '/structure/');
+    if (!inside.length) { await api('DELETE', LE + live.ou + '/content/modules/' + m.Id); notes.push(`removed empty duplicate "${m.Title}"`); }
+    else notes.push(`"${m.Title}" now appears twice: merge by hand`);
+  }
+  live.target = await toc(live.ou); live.pages = null;
+  return `copy ${status === 'COMPLETE' ? 'complete' : 'complete with errors (see Import/Export/Copy Components)'} in ${Math.round((Date.now() - t0) / 1000)} s` + (notes.length ? '; ' + notes.join('; ') : '');
+}
+async function loadPages(live) {
+  const P = S.paper, html = live.target.topics.filter(t => t.type === 'File' && /\.html?$/i.test(t.url.split('?')[0]));
+  const stagingPath = P.staging && P.source ? '/content/enforced/' + P.staging + '-' + P.source + '/' : null;
+  const raws = new Map(); let i = 0;
+  await Promise.all(Array.from({length: 6}, async () => { while (i < html.length) { const t = html[i++];
+    try { raws.set(t.id, await (await fetch(LE + live.ou + '/content/topics/' + t.id + '/file', {cache: 'no-store'})).text()); } catch (e) { raws.set(t.id, ''); } } }));
+  live.pages = html.map(t => {
+    const raw = raws.get(t.id) || '', file = decodeURIComponent(t.url.split('?')[0].split('/').pop());
+    const result = convertPage(raw, {fromPath: stagingPath || '', toPath: live.base, convertUnknown: true, fallbackTitle: t.title});
+    const linkedFrom = html.filter(o => o.id !== t.id && (raws.get(o.id) || '').includes(file)).length;
+    const stagingLinks = stagingPath ? (raw.split(stagingPath).length - 1) : 0;
+    return {id: t.id, title: t.title, url: t.url, file, path: t.path, result, linkedFrom, stagingLinks, stagingPath};
+  });
+}
+async function putPage(live, pg, html) {
+  const m = multipart([{name: pg.file, type: 'text/html', blob: new Blob([html], {type: 'text/html'})}]);
+  await api('PUT', LE + live.ou + '/content/topics/' + pg.id + '/file', m.body, m.type);
+  return (await api('GET', LE + live.ou + '/content/topics/' + pg.id)).Url;
+}
+async function convertTopic(live, pg) {
+  const raw = await (await fetch(LE + live.ou + '/content/topics/' + pg.id + '/file', {cache: 'no-store'})).text();
+  const r = convertPage(raw, {fromPath: pg.stagingPath || '', toPath: live.base, convertUnknown: true, fallbackTitle: pg.title});
+  if (r.status !== 'converted') return 'nothing to convert (' + r.status.replace('_', ' ') + ')';
+  const url = await putPage(live, pg, r.html);
+  return `converted; the original is kept as ${pg.file}, the page now uses ${decodeURIComponent(url.split('/').pop())}`;
+}
+async function fixLinks(live, pg) {
+  const raw = await (await fetch(LE + live.ou + '/content/topics/' + pg.id + '/file', {cache: 'no-store'})).text();
+  const n = raw.split(pg.stagingPath).length - 1;
+  if (!n) return 'no staging links left';
+  await putPage(live, pg, raw.split(pg.stagingPath).join(live.base));
+  return n + ' link(s) now point at the 2027 course';
+}
+function previewPage(id) {
+  const pg = S.live.pages.find(p => p.id === id), w = window.open('', '_blank');
+  if (!pg || !w) return;
+  w.document.open(); w.document.write(pg.result.html || '<p>Nothing to preview: ' + esc(pg.result.status) + '</p>'); w.document.close();
 }
 async function renameTopic(live, id, title) {
   const t = await api('GET', LE + live.ou + '/content/topics/' + id);
@@ -460,6 +674,12 @@ function renderPaper() {
     <section id="sec"></section>`;
   document.querySelectorAll('.steps button').forEach(b => b.onclick = () => { S.sec = b.dataset.s; renderPaper(); });
   if (S.sec === 'finish') return renderFinish();
+  if (S.sec === 'pages' && !live.pages) {
+    $('#sec').innerHTML = '<p class="muted">Reading every HTML page in the course…</p>';
+    loadPages(live).then(() => { S.items = buildItems(P, live); renderPaper(); })
+      .catch(e => { $('#sec').innerHTML = `<div class="banner err">${esc(e.message)}</div>`; });
+    return;
+  }
   const list = bySec(S.sec);
   const intro = {
     setup: 'Sections every Med paper has. Add the ones that are missing.',
@@ -467,7 +687,9 @@ function renderPaper() {
     moodle: 'In last year\'s MedMoodle course but not in the staging copy, so a person has to bring them across. Each choice becomes a task.',
     quiz: 'Med quizzes stay in MedMoodle and are linked from Aoroa. Confirm which are needed; each becomes a task at the step it has reached.',
     decide: 'Activity types with no settled Aoroa home. The Med decision for the type (set on the first page) is suggested.',
-    tidy: 'Things in the 2027 course that came across from Moodle or last year.'}[S.sec];
+    tidy: 'Things in the 2027 course that came across from Moodle or last year.',
+    pages: 'HTML pages in the 2027 course. Converting uses the paper-rollover converter: the page moves onto the V5 template and the original file is kept. Flags (⚑) need a look first: use Preview.'}[S.sec]
+    + (S.sec === 'staging' && list.some(i => i.covered) ? ' <b>The whole-course copy chosen in Set-up covers these: apply it first.</b>' : '');
   const undecided = list.filter(i => !i.done && i.opts && !(S.store.items[i.key] || {}).d && i.sug);
   const acts = pending(list);
   let html = `<div class="sec-head"><div class="grow muted">${intro}</div>
@@ -481,7 +703,8 @@ function renderPaper() {
     if (it.group && it.group !== g) { g = it.group; html += `<div class="group">${esc(g)}</div>`; }
     const s = S.store.items[it.key] || {};
     html += `<div class="item${it.done ? ' done' : ''}" data-k="${esc(it.key)}"><div><div class="t">${esc(it.title)}</div>
-      <div class="sub">${it.raw ? it.sub : (it.sub && it.sub.includes('<span') ? it.sub : esc(it.sub || ''))}</div>
+      <div class="sub">${it.raw ? it.sub : (it.sub && it.sub.includes('<span') ? it.sub : esc(it.sub || '').replace(/\n/g, '<br>'))}</div>
+      ${it.preview && !it.done ? `<button class="link small" data-preview="${it.preview}">Preview the converted page</button>` : ''}
       ${it.rename && !it.done ? `<input type="text" class="note to" value="${esc(s.to || it.rename.to)}" aria-label="New title">` : ''}
       ${s.d === 'discuss' ? `<input type="text" class="note" value="${esc(s.note || '')}" placeholder="What needs discussing? (saved with your name)">` : ''}
       ${s.applied ? `<div class="small" style="color:var(--ok)">✓ ${esc(s.applied)}</div>` : ''}${s.error ? `<div class="small" style="color:var(--bad)">${esc(s.error)}</div>` : ''}
@@ -494,6 +717,7 @@ function renderPaper() {
   document.querySelectorAll('.opts input').forEach(r => r.onchange = () => { decide(r.name, r.value); renderKeepScroll(); });
   document.querySelectorAll('.item input.note:not(.to)').forEach(n => n.onchange = () => decide(n.closest('.item').dataset.k, 'discuss', n.value));
   document.querySelectorAll('.item input.to').forEach(n => n.onchange = () => { const k = n.closest('.item').dataset.k; S.store.items[k] = Object.assign(S.store.items[k] || {}, {to: n.value}); decide(k, 'rename'); renderKeepScroll(); });
+  document.querySelectorAll('[data-preview]').forEach(b => b.onclick = () => previewPage(+b.dataset.preview));
   if ($('#acceptall')) $('#acceptall').onclick = () => { undecided.forEach(i => decide(i.key, i.sug)); renderKeepScroll(); };
   if ($('#apply')) $('#apply').onclick = () => confirmApply(acts);
 }
@@ -517,7 +741,7 @@ function confirmApply(acts) {
     await saveNow(entries); S.busy = false;
     log.textContent += 'Finished. Re-reading the course…\n';
     const [target, links] = await Promise.all([toc(S.live.ou), ltiLinks(S.live.ou)]);
-    Object.assign(S.live, {target, links}); S.items = buildItems(S.paper, S.live);
+    Object.assign(S.live, {target, links, pages: null}); S.items = buildItems(S.paper, S.live);
     setTimeout(renderKeepScroll, 600);
   };
 }
