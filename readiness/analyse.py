@@ -74,17 +74,20 @@ class Finder:
             return None
         if n in self.exact:
             return self.exact[n]
+        digits = re.findall(r"\d+", n)
+        same_nums = lambda k: re.findall(r"\d+", k) == digits   # "Case 23" is not "Case 20"
         if len(n) >= 10:
             for k in self.keys:
-                if len(k) >= 10 and (k.startswith(n[:40]) or n.startswith(k[:40])):
+                if len(k) >= 10 and (k.startswith(n[:40]) or n.startswith(k[:40])) and same_nums(k):
                     return self.exact[k]
-        m = difflib.get_close_matches(n, self.keys, n=1, cutoff=0.86)
+        m = [k for k in difflib.get_close_matches(n, self.keys, n=3, cutoff=0.86) if same_nums(k)]
         return self.exact[m[0]] if m else None
 
 
 def load():
     rd = lambda n: json.loads((DATA / n).read_text(encoding="utf-8"))
-    return rd("moodle_courses.json"), rd("moodle_state.json"), rd("moodle_lti.json"), rd("aoroa_courses.json")
+    jira = {r["paper"]: r for r in rd("jira.json")} if (DATA / "jira.json").exists() else {}
+    return rd("moodle_courses.json"), rd("moodle_state.json"), rd("moodle_lti.json"), rd("aoroa_courses.json"), jira
 
 
 def pick_aoroa(aoroa, code):
@@ -107,8 +110,33 @@ def source_for(code, moodle_by_short):
     return None
 
 
+TODAY = "2026-12-07"
+DONE = {"Closed", "Awaiting Academic Sign-off", "Awaiting IDL Approval", "Implementing Recommendations"}
+EARLY = {"Open", "To Do", "Educator Contacted", "Educator Ready", "Ready for Initial Consultation"}
+
+
+def board_flags(j, state, done, total, q_linked, q_total, starts):
+    """Where the Jira ticket and what is actually in Aoroa/MedMoodle disagree, or time is short."""
+    f, st = [], j.get("status", "")
+    if not j:
+        f.append("no ticket")
+    if st in DONE and (state in ("not started", "no Aoroa course") or (total and done / total < 0.6)):
+        f.append(f"ticket says {st}, but only {done}/{total} activities found")
+    if st in DONE and q_total and q_linked < q_total:
+        f.append(f"ticket says {st}, but {q_total - q_linked} of {q_total} quizzes not linked")
+    if st in EARLY and state == "content in place":
+        f.append("content looks in place: ticket may be behind")
+    if j.get("due") and j["due"] < TODAY and st not in ("Closed",):
+        f.append(f"ticket due {j['due']} (overdue)")
+    if starts and j.get("due") and j["due"] > starts:
+        f.append(f"ticket due {j['due']}, after teaching starts {starts}")
+    if st == "On Hold" and starts and starts < "2027-03":
+        f.append(f"on hold, starts {starts}")
+    return f
+
+
 def analyse():
-    mcourses, mstate, mlti, aoroa = load()
+    mcourses, mstate, mlti, aoroa, jira = load()
     by_short = {c["shortname"]: c for c in mcourses}
     codes = sorted({c["shortname"] for c in mcourses if c["shortname"].startswith(YEAR)}
                    | {v["course"]["code"] for v in aoroa.values() if str(v["course"].get("code", "")).startswith(YEAR)})
@@ -190,7 +218,10 @@ def analyse():
             state = "content in place"
         else:
             state = "in progress"
+        j = jira.get(code, {})
+        flags = board_flags(j, state, done, total, q_linked, q_total, ((a or {}).get("course", {}).get("start") or "")[:10])
         papers.append({
+            "jira": j.get("key", ""), "jira_status": j.get("status", ""), "jira_due": j.get("due", ""), "check": "; ".join(flags),
             "paper": code, "name": (a or {}).get("course", {}).get("name") or (m27 or {}).get("fullname", ""),
             "aoroa_id": aid or "", "starts": ((a or {}).get("course", {}).get("start") or "")[:10],
             "dept": (a or {}).get("course", {}).get("dept", ""), "state": state,
@@ -223,21 +254,25 @@ def render(papers, rows):
     for r in rows:
         by_paper[r["paper"]].append(r)
     decide_all = Counter(r["moodle_type"] for r in rows if r["status"] == "decide")
+    flagged = sum(1 for p in papers if p["check"] and p["check"] != "no ticket")
+    states["board needs a check"] = flagged
     cards = "".join(f'<div class=card><b>{v}</b><span>{e(k)}</span></div>' for k, v in
                     [("papers", len(papers))] + sorted(states.items(), key=lambda x: -x[1]))
     totals = (f"<p>Across all papers: <b>{tot('to_move'):,}</b> activities to move, <b>{tot('carried'):,}</b> found in Aoroa. "
               f"<b>{tot('quizzes'):,}</b> quizzes, <b>{tot('quizzes_linked'):,}</b> already linked from Aoroa to MedMoodle. "
               f"<b>{tot('decide'):,}</b> activities of types that need a decision: "
               + ", ".join(f"{e(k)} {v}" for k, v in decide_all.most_common()) + ".</p>")
-    cols = [("paper", "Paper"), ("state", "State"), ("starts", "Starts"), ("source_2026", "Source (Moodle 2026)"),
+    cols = [("paper", "Paper"), ("jira", "Ticket"), ("jira_status", "Board status"), ("state", "Measured state"), ("starts", "Starts"), ("source_2026", "Source (Moodle 2026)"),
             ("to_move", "To move"), ("pct", "% found"), ("quizzes", "Quizzes"), ("quizzes_linked", "Linked"),
             ("assignments", "Assign."), ("h5p", "H5P"), ("decide", "Decide"), ("aoroa_items", "Aoroa items"),
-            ("moodle_2027_activities", "Moodle 2027 acts"), ("aoroa_grading", "Grading")]
+            ("moodle_2027_activities", "Moodle 2027 acts"), ("check", "Check")]
     head = "".join(f'<th onclick="sortBy({i})">{e(t)}</th>' for i, (_, t) in enumerate(cols))
     body = []
     for p in papers:
         cls = p["state"].replace(" ", "-")
-        cells = "".join(f'<td>{e(p[k])}{"%" if k == "pct" and p[k] is not None else ""}</td>' for k, _ in cols)
+        cell = lambda k: (f'<a href="https://otagouni.atlassian.net/browse/{e(p[k])}">{e(p[k])}</a>' if k == "jira" and p[k]
+                          else f'{e(p[k])}{"%" if k == "pct" and p[k] is not None else ""}')
+        cells = "".join(f'<td>{cell(k)}</td>' for k, _ in cols)
         det = by_paper.get(p["paper"], [])
         need = [r for r in det if r["status"] not in ("carried", "n/a") and not r["status"].startswith("n/a")]
         sub = "".join(f'<tr class="s-{e(r["status"].split()[0])}"><td>{e(r["moodle_type"])}</td><td>{e(r["activity"])}</td>'
@@ -258,8 +293,8 @@ main{{padding:20px}} h1{{font-size:1.4rem;margin:0 0 4px}} .muted{{color:var(--m
 table{{border-collapse:collapse;width:100%}} th,td{{text-align:left;padding:5px 7px;border-bottom:1px solid var(--line);vertical-align:top}}
 th{{cursor:pointer;color:var(--muted);position:sticky;top:0;background:var(--bg)}} .sub th{{position:static;cursor:default}}
 .wrap{{overflow-x:auto}} tr.detail td{{border-bottom:2px solid var(--line);padding-top:0}} summary{{cursor:pointer;color:var(--muted)}}
-tr.not-started td:nth-child(2){{color:#c0392b;font-weight:600}} tr.content-in-place td:nth-child(2){{color:#1e8449;font-weight:600}}
-tr.in-progress td:nth-child(2){{color:#b9770e;font-weight:600}} .s-missing td:nth-child(3){{color:#c0392b}} .s-decide td:nth-child(3){{color:#7d3c98}}
+tr.not-started td:nth-child(4){{color:#c0392b;font-weight:600}} tr.content-in-place td:nth-child(4){{color:#1e8449;font-weight:600}}
+tr.in-progress td:nth-child(4){{color:#b9770e;font-weight:600}} .s-missing td:nth-child(3){{color:#c0392b}} .s-decide td:nth-child(3){{color:#7d3c98}}
 .s-partly td:nth-child(3){{color:#b9770e}} input{{padding:6px 8px;width:260px;margin:6px 0}}
 </style><main>
 <h1>2027 Med papers: Moodle to Aoroa readiness</h1>
