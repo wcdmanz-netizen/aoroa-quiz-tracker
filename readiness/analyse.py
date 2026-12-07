@@ -97,16 +97,22 @@ def pick_aoroa(aoroa, code):
 
 
 def source_for(code, moodle_by_short):
-    """Last year's Moodle course for a 2027 paper: same code with 2026, else same paper suffix and year digit."""
+    """Last year's Moodle course for a 2027 paper: same code with 2026, else the same campus and year with a
+    paper name that is a prefix of the other ("2027d4_Surg" <- "2026d4_Surgery"). Never another campus."""
     exact = code.replace(YEAR, PREV, 1)
     if exact in moodle_by_short:
         return moodle_by_short[exact]
     m = re.match(rf"{YEAR}([a-z])(\d)_(.+)$", code)
     if m:
+        hits = []
         for s, c in moodle_by_short.items():
             mm = re.match(rf"{PREV}([a-z])(\d)_(.+)$", s)
-            if mm and mm.group(2) == m.group(2) and mm.group(3).lower() == m.group(3).lower():
-                return c
+            if mm and mm.group(1) == m.group(1) and mm.group(2) == m.group(2):
+                a, b = mm.group(3).lower(), m.group(3).lower()
+                if a.startswith(b) or b.startswith(a):
+                    hits.append(c)
+        if len(hits) == 1:
+            return hits[0]
     return None
 
 
