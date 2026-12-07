@@ -38,7 +38,7 @@
         if (!a.courses.length || (p + 1) * 100 >= a.total) break;
       }
     const list = [...courses.values()].filter(c => /^20\d\d/.test(c.shortname) && years.some(y => c.shortname.startsWith(y)));
-    const state = {}, lti = {};
+    const state = {}, lti = {}, tools = {};
     await pool(list, 6, async c => {
       try {
         const st = JSON.parse(await call('core_courseformat_get_state', {courseid: c.id}));
@@ -50,8 +50,13 @@
     // Activities published as LTI tools (what Aoroa links to), from the course's "Published as LTI tools" page.
     await pool(list.filter(c => c.shortname.startsWith(years[0])), 6, async c => {
       const d = new DOMParser().parseFromString(await fetch('/enrol/lti/index.php?courseid=' + c.id).then(r => r.text()), 'text/html');
-      lti[c.id] = [...d.querySelectorAll('table tbody tr')].map(r => r.cells[0] && r.cells[0].innerText.trim()).filter(Boolean);
+      const rows = [...d.querySelectorAll('table tbody tr')];
+      lti[c.id] = rows.map(r => r.cells[0] && r.cells[0].innerText.trim()).filter(Boolean);
+      // LTI 1.3 tool id (custom property "id"): what an Aoroa link to this activity needs.
+      tools[c.id] = Object.fromEntries(rows.map(r => [r.cells[0] && r.cells[0].innerText.trim(),
+        (r.innerHTML.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/) || [])[0]]).filter(x => x[0] && x[1]));
     });
-    return [await send('moodle_courses.json', list), await send('moodle_state.json', state), await send('moodle_lti.json', lti)];
+    return [await send('moodle_courses.json', list), await send('moodle_state.json', state), await send('moodle_lti.json', lti),
+            await send('moodle_lti_tools.json', tools)];
   };
 })();

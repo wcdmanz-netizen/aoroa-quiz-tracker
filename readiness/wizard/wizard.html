@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Med migration wizard</title>
+<!--
+  Med migration wizard. Lives as a file in a staff-only Aoroa course, next to a topic titled "wizard-data"
+  (made by readiness/wizard_data.py). It runs as whoever opens it: it reads Aoroa live, and changes a 2027
+  course only when that person presses an Apply button and their own Aoroa role allows it. Decisions are
+  saved in a hidden "Wizard decisions" module beside it (one hidden item per paper), with who and when.
+-->
+<style>
+:root{--ink:#1b1b1b;--ink2:#5c5c5c;--line:#dcdfe4;--bg:#fff;--soft:#f5f7fa;--brand:#0a2d6e;--accent:#1d5fbf;--ok:#1a7f37;--warn:#9a6700;--bad:#b42318;--sel:#e8f0fc}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--brand);color:#fff;padding:12px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;font-weight:600}
+header .who{margin-left:auto;font-size:13px;opacity:.85}
+main{max-width:1180px;margin:0 auto;padding:16px 20px 60px}
+h2{font-size:18px;margin:18px 0 6px}h3{font-size:15px;margin:0}
+.muted{color:var(--ink2)}.small{font-size:12px}
+button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button.link{border:0;background:none;color:var(--accent);padding:0;text-decoration:underline}
+input[type=text],input[type=search],select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px}
+.banner{padding:8px 12px;border-radius:6px;margin:10px 0;background:#fff8e1;border:1px solid #f0d48a}
+.banner.err{background:#fdecea;border-color:#f3b4ad}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--ink2);font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;min-width:80px}.bar i{display:block;height:100%;background:var(--accent)}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}
+.steps button{border-radius:16px;padding:4px 12px;font-size:13px}.steps button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.steps .cnt{display:inline-block;min-width:18px;margin-left:6px;padding:0 5px;border-radius:9px;background:var(--soft);color:var(--ink);font-size:11px}
+.steps button.on .cnt{background:#fff}
+.sec-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}
+.sec-head .grow{flex:1}
+.item{display:grid;grid-template-columns:1fr auto;gap:6px 16px;padding:10px 0;border-bottom:1px solid var(--line)}
+.item.done{opacity:.6}
+.item .t{font-weight:600;word-break:break-word}.item .sub{color:var(--ink2);font-size:12.5px}
+.opts{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;align-self:start}
+.opts label{border:1px solid var(--line);border-radius:6px;padding:4px 9px;font-size:13px;cursor:pointer;white-space:nowrap}
+.opts input{position:absolute;opacity:0;pointer-events:none}
+.opts label.sug{border-style:dashed;border-color:var(--accent)}
+.opts input:checked+span{font-weight:600}
+.opts label:has(input:checked){background:var(--sel);border:1px solid var(--accent)}
+.opts label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:9px;background:var(--soft);color:var(--ink2);margin-right:4px}
+.tag.ok{background:#e6f4ea;color:var(--ok)}.tag.warn{background:#fff4e0;color:var(--warn)}.tag.bad{background:#fdecea;color:var(--bad)}
+.note{width:100%;margin-top:4px}
+.group{margin-top:14px;font-size:12px;font-weight:600;color:var(--ink2);text-transform:uppercase;letter-spacing:.03em}
+.panel{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:12px 0;background:var(--soft)}
+.saving{font-size:12px;color:var(--ink2)}
+.log{max-height:220px;overflow:auto;font:12px/1.4 ui-monospace,Consolas,monospace;background:#0f172a;color:#e2e8f0;padding:8px;border-radius:6px;white-space:pre-wrap}
+textarea{width:100%;font:12.5px/1.4 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:6px;padding:8px}
+.tiles{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}.tile{border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-width:130px}.tile b{display:block;font-size:20px}
+.tile span{font-size:12px;color:var(--ink2)}
+</style>
+</head>
+<body>
+<header><h1>Med migration wizard</h1><nav id="crumbs"></nav><span class="who" id="who"></span></header>
+<main id="app"><p class="muted">Loading…</p></main>
+<script>
+"use strict";
+const LE = '/d2l/api/le/1.100/', LP = '/d2l/api/lp/1.64/', MOODLE = 'https://medschool.otago.ac.nz';
+const HUB = +((location.pathname.match(/\/content\/enforced\/(\d+)-/) || [])[1] || 0);
+const HUB_BASE = (location.pathname.match(/^\/content\/enforced\/[^/]+\//) || [''])[0];
+const STORE_MODULE = 'Wizard decisions (do not edit)';
+const TEMPLATE_SECTIONS = ['Mea Hirahira | Essentials', 'Aromatawai | Assessments'];
+const MEDMOODLE_DEPLOYMENT = '70e724e2-c9af-47a6-bd28-83b68851bf40';
+const ENABLE_QUIZ_LINKS = false; // switch on once tested on one Med paper
+const HOMES = ['Aoroa Surveys', 'Aoroa Checklist', 'Aoroa Groups with self-enrol', 'Aoroa Zoom link', 'Turnitin in an Aoroa assignment',
+  'Aoroa certificates', 'Aoroa discussions', 'MedSchool (booking into sessions)', 'Stays in MedMoodle, linked by LTI', 'Not migrated'];
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const norm = s => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/\.(pdf|docx?|pptx?|xlsx?|png|jpe?g|html?|mp4)$/, '').replace(/&amp;/g, '&').replace(/[^a-z0-9]/g, '');
+const digits = s => (s.match(/\d+/g) || []).join(',');
+const now = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+// Test runs keep their own records, so trying the wizard never marks a real paper as done.
+const storeKey = code => S.test ? code + '@test' + S.test : code;
+function matcher(titles) {
+  const set = new Map();
+  titles.forEach(t => { const n = norm(t); if (n && !set.has(n)) set.set(n, t); });
+  const keys = [...set.keys()];
+  return name => {
+    const n = norm(name); if (!n) return null;
+    if (set.has(n)) return set.get(n);
+    if (n.length >= 10) for (const k of keys)
+      if (k.length >= 10 && (k.startsWith(n.slice(0, 40)) || n.startsWith(k.slice(0, 40))) && digits(k) === digits(n)) return set.get(k);
+    return null;
+  };
+}
+async function api(method, url, body, type) {
+  const headers = {'X-Csrf-Token': localStorage['XSRF.Token'] || ''};
+  if (type) headers['Content-Type'] = type;
+  const r = await fetch(url, {method, headers, body, cache: 'no-store', credentials: 'same-origin'});
+  const t = await r.text();
+  if (!r.ok) { const e = new Error(`${method} ${url.replace(/^.*\/api\//, '')}: ${r.status} ${t.slice(0, 200)}`); e.status = r.status; throw e; }
+  try { return JSON.parse(t); } catch (e) { return t; }
+}
+function multipart(parts) {
+  const b = 'wzB' + Math.random().toString(36).slice(2), out = [];
+  for (const p of parts) {
+    out.push(`--${b}\r\n` + (p.json !== undefined ? 'Content-Type: application/json\r\n\r\n' + JSON.stringify(p.json)
+      : `Content-Disposition: form-data; name="file"; filename="${p.name.replace(/"/g, '')}"\r\nContent-Type: ${p.type || 'application/octet-stream'}\r\n\r\n`));
+    if (p.blob) out.push(p.blob);
+    out.push('\r\n');
+  }
+  out.push(`--${b}--\r\n`);
+  return {body: new Blob(out), type: (parts.some(p => p.json !== undefined) ? 'multipart/mixed' : 'multipart/form-data') + '; boundary=' + b};
+}
+const moduleData = (title, hidden) => ({Title: title, ShortTitle: '', Type: 0, ModuleStartDate: null, ModuleEndDate: null, ModuleDueDate: null,
+  IsHidden: !!hidden, IsLocked: false, Description: null, Duration: null});
+const topicData = (title, url, hidden) => ({Title: title, ShortTitle: '', Type: 1, TopicType: 1, Url: url, StartDate: null, EndDate: null, DueDate: null,
+  IsHidden: !!hidden, IsLocked: false, OpenAsExternalResource: null, Description: null, MajorUpdate: null, MajorUpdateText: '',
+  ResetCompletionTracking: null, Duration: null});
+async function toc(ou) {
+  const t = await api('GET', LE + ou + '/content/toc'), mods = [], topics = [];
+  const walk = (m, path, parent, hiddenUp) => {
+    const p = [...path, m.Title], hid = hiddenUp || m.IsHidden;
+    mods.push({id: m.ModuleId, title: m.Title, path: p, parent, hidden: hid});
+    (m.Topics || []).forEach(x => topics.push({id: x.TopicId, title: x.Title, type: x.TypeIdentifier, url: x.Url || '', hidden: x.IsHidden || hid, path: p, moduleId: m.ModuleId}));
+    (m.Modules || []).forEach(c => walk(c, p, m.ModuleId, hid));
+  };
+  (t.Modules || []).forEach(m => walk(m, [], null, false));
+  return {mods, topics};
+}
+async function ltiLinks(ou) {
+  let out = [], u = LE + 'ltiadvantage/links/orgunit/' + ou + '/';
+  try { for (let i = 0; i < 10 && u; i++) { const r = await api('GET', u); out = out.concat(r.Objects || []); u = r.Next; } } catch (e) { return []; }
+  return out.filter(l => l.OwnerOrgUnitId == ou);
+}
+
+// ---------- state ----------
+const S = {data: null, me: null, hub: null, org: null, paper: null, store: null, dirty: new Set(), live: null, sec: 'setup', busy: false,
+  test: localStorage['mw.testTarget'] ? +localStorage['mw.testTarget'] : null};
+
+// ---------- decision store (files in the hub course) ----------
+const Store = {
+  mod: null, ids: {},
+  async init() {
+    const t = await toc(HUB);
+    const me = decodeURIComponent(location.pathname.split('/').pop());
+    const self = t.topics.find(x => decodeURIComponent(x.url.split('?')[0].split('/').pop()) === me);
+    const home = self ? self.moduleId : null;
+    const dataTopic = t.topics.find(x => (home ? x.moduleId === home : true) && /^wizard-data/i.test(x.title));
+    if (!dataTopic) throw new Error('No topic titled "wizard-data" beside the wizard. Upload wizard-data.json next to it.');
+    let sm = t.mods.find(m => m.parent === home && m.title === STORE_MODULE);
+    if (!sm && home) sm = {id: (await api('POST', LE + HUB + '/content/modules/' + home + '/structure/', JSON.stringify(moduleData(STORE_MODULE, true)), 'application/json')).Id};
+    this.mod = sm && sm.id;
+    t.topics.filter(x => x.moduleId === this.mod).forEach(x => { this.ids[x.title.replace(/^store:/, '')] = x.id; });
+    return await (await fetch(LE + HUB + '/content/topics/' + dataTopic.id + '/file', {cache: 'no-store'})).json();
+  },
+  // Each record is a hidden link topic whose description holds the JSON. Descriptions can be overwritten in
+  // place; replacing a file through the API leaves a "- Copy" file behind every time.
+  async read(name) {
+    if (!this.ids[name]) return null;
+    const t = await api('GET', LE + HUB + '/content/topics/' + this.ids[name]);
+    const pre = new DOMParser().parseFromString((t.Description && t.Description.Html) || '', 'text/html').querySelector('pre');
+    return pre && pre.textContent ? JSON.parse(pre.textContent) : null;
+  },
+  async write(name, obj) {
+    const html = '<pre data-wizard="1">' + esc(JSON.stringify(obj)) + '</pre>';
+    if (this.ids[name]) {
+      const t = await api('GET', LE + HUB + '/content/topics/' + this.ids[name]);
+      await api('PUT', LE + HUB + '/content/topics/' + this.ids[name], JSON.stringify(Object.assign(t, {Description: {Content: html, Type: 'Html'}})), 'application/json');
+    } else {
+      if (!this.mod) throw new Error('No place to save decisions (open the wizard from its module in Content).');
+      const d = Object.assign(topicData('store:' + name, location.origin + location.pathname, true), {TopicType: 3, Description: {Content: html, Type: 'Html'}});
+      this.ids[name] = (await api('POST', LE + HUB + '/content/modules/' + this.mod + '/structure/', JSON.stringify(d), 'application/json')).Id;
+    }
+  }
+};
+let saveTimer = null;
+function decide(key, value, note) {
+  const it = S.store.items[key] || {};
+  S.store.items[key] = Object.assign(it, {d: value, by: S.me, at: now()}, note !== undefined ? {note} : {});
+  S.dirty.add(key); scheduleSave();
+}
+function scheduleSave() { clearTimeout(saveTimer); $('#saving') && ($('#saving').textContent = 'Saving…'); saveTimer = setTimeout(saveNow, 900); }
+async function saveNow(extraLog) {
+  const code = storeKey(S.paper.code), keys = [...S.dirty]; S.dirty.clear();
+  try {
+    const cur = (await Store.read(code)) || {paper: code, items: {}, log: []};
+    keys.forEach(k => { cur.items[k] = S.store.items[k]; });
+    if (extraLog) cur.log = (cur.log || []).concat(extraLog);
+    if (S.store.reviewed !== undefined) cur.reviewed = S.store.reviewed;
+    await Store.write(code, cur);
+    S.store = Object.assign(cur, {items: Object.assign({}, cur.items, S.store.items)});
+    const counts = progress();
+    if (S.test) { $('#saving') && ($('#saving').textContent = 'Saved (test) ' + now().slice(11)); return; }
+    const org = (await Store.read('_org')) || {types: {}, progress: {}};
+    org.progress = org.progress || {}; org.progress[code] = {decided: counts.decided, total: counts.total, applied: counts.applied, by: S.me, at: now(), reviewed: !!cur.reviewed};
+    await Store.write('_org', org); S.org = org;
+    $('#saving') && ($('#saving').textContent = 'Saved ' + now().slice(11));
+  } catch (e) {
+    keys.forEach(k => S.dirty.add(k));
+    $('#saving') && ($('#saving').innerHTML = '<span style="color:var(--bad)">Not saved: ' + esc(e.message) + '</span>');
+  }
+}
+
+// ---------- building the work list for one paper ----------
+const SECTIONS = [
+  ['setup', 'Set-up'], ['staging', 'Copy from staging'], ['moodle', 'Not in staging'], ['quiz', 'Quizzes'],
+  ['decide', 'Activity decisions'], ['tidy', 'Tidy-up'], ['finish', 'Finish']];
+function buildItems(P, live) {
+  const items = [], {target, stg} = live;
+  const inTarget = matcher(target.topics.map(t => t.title).concat(target.topics.map(t => decodeURIComponent(t.url.split('/').pop()))).concat(target.mods.map(m => m.title)));
+  const hiddenIn2026 = matcher(P.acts.filter(a => !a.v).map(a => a.n));
+  const linked = matcher(live.links.map(l => l.Name).concat(live.links.map(l => l.Name.split(':').pop().trim())));
+  const tops = target.mods.filter(m => m.parent === null).map(m => norm(m.title));
+  // Set-up
+  TEMPLATE_SECTIONS.forEach(s => items.push({key: 'setup:' + norm(s), sec: 'setup', title: `Section "${s}"`,
+    sub: 'Med template section, as in finished papers (e.g. OPH).', done: tops.includes(norm(s)), doneNote: 'already in the course',
+    opts: [['add', 'Add the section'], ['skip', 'Not needed']], sug: 'add', act: {when: 'add', label: 'create section', run: () => ensurePath(live, [s])}}));
+  // Copy from staging
+  if (stg) stg.topics.forEach(t => {
+    const fileName = decodeURIComponent(t.url.split('/').pop());
+    const there = inTarget(t.title) || inTarget(fileName);
+    const old = (t.title.match(/\b(19|20)\d\d\b/g) || []).filter(y => +y <= 2024);
+    const wasHidden = t.hidden || !!hiddenIn2026(t.title);
+    const isFile = t.type === 'File';
+    items.push({key: 'stg:' + t.id, sec: 'staging', group: t.path.join(' / '), title: t.title,
+      sub: [isFile ? fileName : t.type + ' (not a file: add by hand)', wasHidden ? '<span class="tag warn">hidden last year</span>' : '',
+        old.length ? `<span class="tag warn">mentions ${old.join(', ')}</span>` : ''].filter(Boolean).join(' '),
+      done: !!there, doneNote: 'already in the 2027 course' + (there && norm(there) !== norm(t.title) ? ' as "' + there + '"' : ''),
+      opts: isFile ? [['copy', 'Copy into 2027'], ['skip', "Don't copy"]] : [['hand', "I'll add it by hand"], ['skip', 'Not needed']],
+      sug: wasHidden ? 'skip' : isFile ? 'copy' : 'hand',
+      act: isFile ? {when: 'copy', label: 'copy file', run: () => copyFile(live, P.staging, t)} : null,
+      task: isFile ? null : {when: 'hand', text: `Add "${t.title}" (${t.type}) in ${t.path.join(' / ')}`}});
+  });
+  // Not in staging (Moodle only)
+  P.acts.filter(a => a.v && a.s === 'missing' && !a.stg && !['quiz', 'decide'].includes(a.g)).forEach(a => {
+    if (inTarget(a.n)) return items.push({key: 'mdl:' + norm(a.n), sec: 'moodle', title: a.n, sub: a.t, done: true, doneNote: 'now in the 2027 course'});
+    const o = a.g === 'h5p' ? [['h5p', 'Move to otago.h5p.com and link'], ['skip', 'Not needed']]
+      : a.g === 'assign' ? [['aoroa', 'Aoroa assignment'], ['moodle', 'Keep in MedMoodle, link it'], ['skip', 'Not needed']]
+      : a.g === 'lti' ? [['link', 'Add the 2027 link'], ['skip', 'Not needed']]
+      : [['hand', 'Add from Moodle'], ['skip', 'Not needed']];
+    items.push({key: 'mdl:' + norm(a.n), sec: 'moodle', group: groupName(a.g), title: a.n,
+      sub: `Moodle ${a.t} · not in the Aoroa staging copy`, opts: o, sug: o[0][0],
+      task: {when: o.filter(x => x[0] !== 'skip').map(x => x[0]), text: `${a.n} (${a.t}): from Moodle 2026 course ${MOODLE}/course/view.php?id=${P.moodle26}`}});
+  });
+  // Quizzes
+  const tools = P.tools || {};
+  P.acts.filter(a => a.g === 'quiz' && a.v && !String(a.s).startsWith('n/a')).forEach(a => {
+    const isLinked = linked(a.n);
+    const toolName = Object.keys(tools).find(k => norm(k) === norm(a.n));
+    const f = a.f || '';
+    const stage = isLinked ? 'Linked from Aoroa' : toolName ? 'Published in MedMoodle 2027: ready to link'
+      : f.startsWith('in Moodle 2027') ? 'In MedMoodle 2027, not published as an LTI tool yet'
+      : f.startsWith('only an Aoroa') ? 'Only an Aoroa quiz copy exists (the import made it)' : 'Not in MedMoodle 2027 yet';
+    const step = toolName ? 'Add the LTI link in Aoroa (MedMoodle tool ' + tools[toolName] + ')'
+      : f.startsWith('in Moodle 2027') ? `Publish "${a.n}" as an LTI tool in MedMoodle 2027 (${MOODLE}/enrol/lti/index.php?courseid=${P.moodle27}), then link it`
+      : `Copy "${a.n}" from MedMoodle 2026 (${MOODLE}/course/view.php?id=${P.moodle26}) to 2027, publish it, link it` + (f.startsWith('only an Aoroa') ? '; retire the Aoroa copy' : '');
+    items.push({key: 'quiz:' + norm(a.n), sec: 'quiz', title: a.n, sub: `<span class="tag ${isLinked ? 'ok' : toolName ? '' : 'warn'}">${esc(stage)}</span>`, raw: true,
+      done: !!isLinked, doneNote: 'linked as "' + isLinked + '"', opts: [['keep', 'Needed in 2027'], ['skip', 'Not needed']], sug: 'keep',
+      act: toolName && ENABLE_QUIZ_LINKS ? {when: 'keep', label: 'create link', run: () => createQuizLink(live, toolName, tools[toolName])} : null,
+      task: {when: 'keep', text: step}});
+  });
+  // Activity-type decisions
+  P.acts.filter(a => a.g === 'decide' && a.v).forEach(a => {
+    const od = (S.org.types || {})[a.t];
+    items.push({key: 'dec:' + a.t + ':' + norm(a.n), sec: 'decide', group: a.t, title: a.n,
+      sub: od && od.home ? `Med decision for ${a.t}: <b>${esc(od.home)}</b>${od.note ? ' · ' + esc(od.note) : ''}`
+        : `<span class="tag warn">Med decision for ${esc(a.t)} pending</span> suggestion: ${esc((S.data.types[a.t] || {}).suggested || 'none')}`, raw: true,
+      opts: [['apply', od && od.home ? 'Use the Med decision' : 'Needed in 2027'], ['skip', 'Not needed in 2027'], ['discuss', 'Needs discussion']],
+      sug: od && od.home ? 'apply' : null,
+      task: {when: ['apply'], text: `${a.n} (${a.t}): ${od && od.home ? od.home : 'set up once the Med decision for ' + a.t + ' is made'}`}});
+  });
+  // Tidy-up (live)
+  const dated = target.topics.filter(t => /20[12]\d[01]\d[0-3]\d/.test(t.title));
+  if (dated.length) items.push({key: 'tidy:dated', sec: 'tidy', group: 'Dates in titles', title: `${dated.length} titles carry last year's dates (e.g. "${dated[0].title}")`,
+    sub: 'Lecture dates such as 20260519 need the 2027 timetable.', opts: [['task', 'Update from the 2027 timetable'], ['keep', 'Leave as is']], sug: 'task',
+    task: {when: 'task', text: `Update dates in ${dated.length} titles from the 2027 timetable`}});
+  target.topics.forEach(t => {
+    const yrs = t.title.match(/\b(19|20)\d\d\b/g);
+    if (yrs && yrs.some(y => +y <= 2026)) {
+      // Suggest a new year only where it stands alone ("Asthma Tutorial 2026"), never inside a date ("8/05/2026", "14 August 2026").
+      const inDate = /(\d[\/.\-]\s*|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)2026\b/i.test(t.title);
+      const sugTitle = inDate ? t.title : t.title.replace(/\b2026\b/g, '2027');
+      items.push({key: 'ren:' + t.id, sec: 'tidy', group: 'Old year in the title', title: t.title, sub: t.path.join(' / '), rename: {topic: t.id, to: sugTitle},
+        opts: [['rename', 'Rename'], ['keep', 'Keep']], sug: sugTitle !== t.title ? 'rename' : null,
+        act: {when: 'rename', label: 'rename', run: it => renameTopic(live, t.id, (S.store.items[it.key] || {}).to || sugTitle)}});
+    }
+    const f = decodeURIComponent(t.url.split('/').pop());
+    if (/^(label|page)_\d+\.html?$/i.test(f) && !t.hidden) items.push({key: 'lbl:' + t.id, sec: 'tidy', group: 'Moodle leftovers', title: t.title, sub: f + ' · ' + t.path.join(' / '),
+      opts: [['hide', 'Hide it'], ['keep', 'Keep']], sug: 'hide', act: {when: 'hide', label: 'hide', run: () => hideTopic(live, t.id)}});
+    if (/^https?:\/\/medschool\.otago\.ac\.nz/i.test(t.url)) items.push({key: 'ext:' + t.id, sec: 'tidy', group: 'Plain links into MedMoodle', title: t.title, sub: t.url,
+      opts: [['replace', 'Replace with an LTI link'], ['keep', 'Keep']], sug: 'replace', task: {when: 'replace', text: `Replace the plain MedMoodle link "${t.title}" with an LTI link`}});
+  });
+  return items;
+}
+// Paper list views, from the Jira ticket in the snapshot (the wizard cannot read Jira from inside Aoroa).
+const JIRA = 'https://otagouni.atlassian.net/browse/';
+const VIEWS = {
+  work: {label: 'To work on', test: p => p.jira && !['Closed', 'On Hold'].includes(p.jira.status) && p.aoroa},
+  hold: {label: 'On hold', test: p => p.jira && p.jira.status === 'On Hold'},
+  closed: {label: 'Closed', test: p => p.jira && p.jira.status === 'Closed'},
+  noticket: {label: 'No ticket', test: p => !p.jira},
+  nocourse: {label: 'No Aoroa course', test: p => !p.aoroa},
+  all: {label: 'All', test: () => true}};
+const groupName = g => ({content: 'Files and pages', text: 'Text and labels', forum: 'Forums', lti: 'External tools', h5p: 'H5P', assign: 'Assignments', scorm: 'SCORM'}[g] || g);
+
+// ---------- actions (each runs as the signed-in person) ----------
+async function ensurePath(live, path) {
+  let parent = null, id = null;
+  for (const title of path) {
+    const m = live.target.mods.find(x => x.parent === parent && x.title === title);
+    if (m) { id = m.id; } else {
+      const url = parent ? LE + live.ou + '/content/modules/' + parent + '/structure/' : LE + live.ou + '/content/root/';
+      id = (await api('POST', url, JSON.stringify(moduleData(title, false)), 'application/json')).Id;
+      live.target.mods.push({id, title, parent, path: [], hidden: false});
+    }
+    parent = id;
+  }
+  return id;
+}
+async function copyFile(live, src, t) {
+  const d = await api('GET', LE + src + '/content/topics/' + t.id);
+  const r = await fetch(LE + src + '/content/topics/' + t.id + '/file', {cache: 'no-store'});
+  if (!r.ok) throw new Error('could not read the staging file (' + r.status + ')');
+  const blob = await r.blob();
+  const rel = decodeURIComponent(d.Url.replace(/^\/content\/enforced\/[^/]+\//, ''));
+  const mod = await ensurePath(live, t.path);
+  const m = multipart([{json: topicData(d.Title, live.base + rel, d.IsHidden)}, {name: rel.split('/').pop(), type: blob.type, blob}]);
+  const made = await api('POST', LE + live.ou + '/content/modules/' + mod + '/structure/', m.body, m.type);
+  return `copied (${(blob.size / 1e6).toFixed(1)} MB) → topic ${made.Id}`;
+}
+async function renameTopic(live, id, title) {
+  const t = await api('GET', LE + live.ou + '/content/topics/' + id);
+  await api('PUT', LE + live.ou + '/content/topics/' + id, JSON.stringify(Object.assign(t, {Title: title})), 'application/json');
+  return 'renamed to "' + title + '"';
+}
+async function hideTopic(live, id) {
+  const t = await api('GET', LE + live.ou + '/content/topics/' + id);
+  await api('PUT', LE + live.ou + '/content/topics/' + id, JSON.stringify(Object.assign(t, {IsHidden: true})), 'application/json');
+  return 'hidden';
+}
+async function createQuizLink(live, name, uuid) {
+  const l = await api('POST', LE + 'ltiadvantage/links/orgunit/' + live.ou + '/', JSON.stringify({DeploymentId: MEDMOODLE_DEPLOYMENT, IsEnabled: true, Name: name,
+    Description: '', URL: MOODLE + '/enrol/lti/launch.php', Type: 1, Height: null, Width: null, CustomParameters: [{Name: 'id', Value: uuid}]}), 'application/json');
+  return 'LTI link ' + l.LinkId + ' created: add it to Content from "Existing activities"';
+}
+
+// ---------- progress ----------
+function progress(items = S.items || []) {
+  const open = items.filter(i => !i.done && i.opts);
+  const decided = open.filter(i => (S.store.items[i.key] || {}).d).length;
+  const applied = items.filter(i => (S.store.items[i.key] || {}).applied).length;
+  return {total: open.length, decided, applied, done: items.filter(i => i.done).length};
+}
+function pending(items) {
+  return items.filter(i => { const s = S.store.items[i.key] || {}; return i.act && !i.done && s.d === i.act.when && !s.applied; });
+}
+function tasks(items) {
+  return items.filter(i => { const s = S.store.items[i.key] || {}; const w = i.task && [].concat(i.task.when); return !i.done && w && w.includes(s.d); });
+}
+
+// ---------- screens ----------
+function crumbs(html) { $('#crumbs').innerHTML = html; }
+async function home() {
+  S.paper = null; crumbs('');
+  S.org = (await Store.read('_org')) || {types: {}, progress: {}};
+  const pr = S.org.progress || {};
+  const q = (S.filter || '').toLowerCase(), view = S.view || 'work';
+  const list = S.data.papers.filter(p => VIEWS[view].test(p) && (!q || (p.code + ' ' + p.name + ' ' + (p.jira ? p.jira.key + ' ' + p.jira.status : '')).toLowerCase().includes(q)))
+    .sort((a, b) => (a.starts || '9999').localeCompare(b.starts || '9999') || a.code.localeCompare(b.code));
+  const pendingTypes = Object.entries(S.data.types).filter(([t, v]) => v.count && !((S.org.types || {})[t] || {}).home);
+  $('#app').innerHTML = `
+    ${S.test ? `<div class="banner"><b>Test mode:</b> every paper's changes go to course ${S.test}, not its real 2027 course. <button class="link" id="testoff">Turn off</button></div>` : ''}
+    <div class="tiles">
+      <div class="tile"><b>${S.data.papers.length}</b><span>papers</span></div>
+      <div class="tile"><b>${Object.values(pr).filter(x => x.reviewed).length}</b><span>reviewed in the wizard</span></div>
+      <div class="tile"><b>${pendingTypes.length}</b><span>Med decisions by activity type still open</span></div>
+      <div class="tile"><b>${esc(S.data.snapshot)}</b><span>MedMoodle snapshot date</span></div>
+    </div>
+    <div class="panel"><div class="sec-head"><h3 class="grow">Med decisions by activity type</h3><button id="types">${pendingTypes.length ? 'Make ' + pendingTypes.length + ' decisions' : 'Review'}</button></div>
+      <div class="small muted">Decided once for every paper. Each paper's activities of that type then follow it.</div></div>
+    <div class="sec-head"><h2 class="grow">Papers</h2>
+      <span class="steps" style="margin:0">${Object.entries(VIEWS).map(([k, v]) => `<button data-v="${k}" class="${view === k ? 'on' : ''}">${v.label}<span class="cnt">${S.data.papers.filter(v.test).length}</span></button>`).join('')}</span>
+      <input type="search" id="filter" placeholder="Filter: code, name, ticket, status" value="${esc(S.filter || '')}" style="min-width:280px"></div>
+    <table><thead><tr><th>Paper</th><th>Starts</th><th>Jira</th><th>Snapshot</th><th>Decisions made</th><th></th></tr></thead><tbody>
+    ${list.map(p => { const x = pr[p.code]; const pct = x && x.total ? Math.round(100 * x.decided / x.total) : 0; return `
+      <tr class="click" data-code="${esc(p.code)}"><td><b>${esc(p.code)}</b><div class="small muted">${esc(p.name)}</div></td>
+      <td>${esc(p.starts || '')}</td><td>${p.jira ? `<a href="${JIRA}${esc(p.jira.key)}" target="_blank" rel="noopener">${esc(p.jira.key)}</a><div class="small muted">${esc(p.jira.status)}${p.jira.due ? ' · due ' + esc(p.jira.due) : ''}</div>` : '<span class="tag warn">no ticket</span>'}</td>
+      <td class="small">${esc(p.state)}${p.check ? `<div class="small" style="color:var(--warn)">${esc(p.check)}</div>` : ''}</td>
+      <td>${x ? `<div class="bar"><i style="width:${pct}%"></i></div><div class="small muted">${x.decided}/${x.total}${x.reviewed ? ' · reviewed' : ''} · ${esc(x.by || '')}</div>` : '<span class="small muted">not opened</span>'}</td>
+      <td><button>Open</button></td></tr>`; }).join('')}
+    </tbody></table>
+    <details class="small muted" style="margin-top:20px"><summary>Testing</summary><p>Send all changes to one practice course instead of each paper's 2027 course:
+      <input type="text" id="testou" placeholder="course id" size="8" value="${S.test || ''}"> <button id="teston">Use</button></p></details>`;
+  $('#filter').oninput = e => { S.filter = e.target.value; clearTimeout(S.ft); S.ft = setTimeout(() => home().then(() => { const f = $('#filter'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }), 250); };
+  document.querySelectorAll('tr.click').forEach(tr => tr.onclick = e => { if (!e.target.closest('a')) openPaper(tr.dataset.code); });
+  document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { S.view = b.dataset.v; home(); });
+  $('#types').onclick = typesScreen;
+  $('#teston').onclick = () => { const v = +$('#testou').value; if (v) { localStorage['mw.testTarget'] = v; S.test = v; home(); } };
+  if ($('#testoff')) $('#testoff').onclick = () => { delete localStorage['mw.testTarget']; S.test = null; home(); };
+}
+
+async function typesScreen() {
+  crumbs('<button class="link" style="color:#fff" id="back">← Papers</button>'); $('#back').onclick = home;
+  S.org = (await Store.read('_org')) || {types: {}, progress: {}};
+  const types = Object.entries(S.data.types).filter(([, v]) => v.count).sort((a, b) => b[1].count - a[1].count);
+  $('#app').innerHTML = `<h2>Med decisions by activity type</h2>
+    <p class="muted">One decision per Moodle activity type covers every paper. Suggestions come from the Med activities analysis.</p>
+    <datalist id="homes">${HOMES.map(h => `<option value="${esc(h)}">`).join('')}</datalist>
+    <table><thead><tr><th>Moodle type</th><th class="n">Activities</th><th>Suggestion</th><th>Decision (where it goes in 2027)</th><th>Note</th><th></th></tr></thead><tbody>
+    ${types.map(([t, v]) => { const d = (S.org.types || {})[t] || {}; return `<tr data-t="${esc(t)}"><td><b>${esc(t)}</b></td><td class="n">${v.count}</td>
+      <td class="small">${esc(v.suggested)}</td><td><input type="text" list="homes" class="home" value="${esc(d.home || '')}" placeholder="choose or type"></td>
+      <td><input type="text" class="tnote" value="${esc(d.note || '')}" placeholder="optional"></td>
+      <td class="small muted">${d.by ? esc(d.by) + '<br>' + esc(d.at) : ''}</td></tr>`; }).join('')}
+    </tbody></table><p><button class="primary" id="savetypes">Save decisions</button> <span class="saving" id="saving"></span></p>`;
+  $('#savetypes').onclick = async () => {
+    $('#saving').textContent = 'Saving…';
+    const org = (await Store.read('_org')) || {types: {}, progress: {}}; org.types = org.types || {};
+    document.querySelectorAll('tr[data-t]').forEach(tr => {
+      const t = tr.dataset.t, home = tr.querySelector('.home').value.trim(), note = tr.querySelector('.tnote').value.trim(), old = org.types[t] || {};
+      if (home !== (old.home || '') || note !== (old.note || '')) org.types[t] = {home, note, by: S.me, at: now()};
+    });
+    try { await Store.write('_org', org); S.org = org; typesScreen(); } catch (e) { $('#saving').innerHTML = '<span style="color:var(--bad)">' + esc(e.message) + '</span>'; }
+  };
+}
+
+async function openPaper(code) {
+  const P = S.data.papers.find(p => p.code === code);
+  S.paper = P; S.sec = 'setup';
+  crumbs(`<button class="link" style="color:#fff" id="back">← Papers</button> <span style="margin-left:10px">${esc(P.code)}</span>`); $('#back').onclick = home;
+  const ou = S.test || P.aoroa;
+  if (!ou) { $('#app').innerHTML = `<h2>${esc(P.name)}</h2><div class="banner err">There is no 2027 Aoroa course for ${esc(P.code)} yet. It needs creating before anything can move.</div>`; return; }
+  $('#app').innerHTML = '<p class="muted">Reading the 2027 course, its staging copy and links…</p>';
+  try {
+    const [target, stg, links, course, saved, org] = await Promise.all([toc(ou), P.staging ? toc(P.staging) : null, ltiLinks(ou),
+      api('GET', LP + 'courses/' + ou), Store.read(storeKey(code)), Store.read('_org')]);
+    S.org = org || {types: {}, progress: {}};
+    S.live = {ou, target, stg, links, course, base: '/content/enforced/' + ou + '-' + course.Code + '/'};
+    S.store = saved || {paper: code, items: {}, log: []};
+    S.items = buildItems(P, S.live);
+    renderPaper();
+  } catch (e) { $('#app').innerHTML = `<div class="banner err">Could not read the course: ${esc(e.message)}</div>`; }
+}
+
+function renderPaper() {
+  const P = S.paper, items = S.items, live = S.live;
+  const bySec = k => items.filter(i => i.sec === k);
+  const open = k => bySec(k).filter(i => !i.done && i.opts && !(S.store.items[i.key] || {}).d).length;
+  const pr = progress();
+  $('#app').innerHTML = `
+    ${S.test ? `<div class="banner"><b>Test mode:</b> changes go to course ${S.test} (${esc(live.course.Name)}), not ${esc(P.code)}'s real course.</div>` : ''}
+    <div class="sec-head"><div class="grow"><h2 style="margin:0">${esc(P.name)}</h2>
+      <div class="small muted">Starts ${esc(P.starts || 'not set')} · ${P.jira ? `Jira ${esc(P.jira.key)} (${esc(P.jira.status)})` : 'no Jira ticket'} ·
+      ${P.check ? '<span style="color:var(--warn)">' + esc(P.check) + '</span> · ' : ''}Aoroa course ${live.ou}${P.staging ? ' · staging copy ' + P.staging : ' · <b>no staging copy</b>'} · MedMoodle 2026 <a href="${MOODLE}/course/view.php?id=${P.moodle26}" target="_blank" rel="noopener">${P.moodle26 || '–'}</a></div></div>
+      <div style="min-width:180px"><div class="bar"><i style="width:${pr.total ? Math.round(100 * pr.decided / pr.total) : 100}%"></i></div>
+      <div class="small muted">${pr.decided} of ${pr.total} decisions · ${pr.done} already done</div><div class="saving" id="saving"></div></div></div>
+    <div class="steps" role="tablist">${SECTIONS.map(([k, l]) => `<button role="tab" data-s="${k}" class="${S.sec === k ? 'on' : ''}">${l}${k !== 'finish' ? `<span class="cnt">${open(k)}</span>` : ''}</button>`).join('')}</div>
+    <section id="sec"></section>`;
+  document.querySelectorAll('.steps button').forEach(b => b.onclick = () => { S.sec = b.dataset.s; renderPaper(); });
+  if (S.sec === 'finish') return renderFinish();
+  const list = bySec(S.sec);
+  const intro = {
+    setup: 'Sections every Med paper has. Add the ones that are missing.',
+    staging: 'In the Aoroa staging copy of last year\'s course but not yet in 2027. Copying is done for you; untick what isn\'t needed.',
+    moodle: 'In last year\'s MedMoodle course but not in the staging copy, so a person has to bring them across. Each choice becomes a task.',
+    quiz: 'Med quizzes stay in MedMoodle and are linked from Aoroa. Confirm which are needed; each becomes a task at the step it has reached.',
+    decide: 'Activity types with no settled Aoroa home. The Med decision for the type (set on the first page) is suggested.',
+    tidy: 'Things in the 2027 course that came across from Moodle or last year.'}[S.sec];
+  const undecided = list.filter(i => !i.done && i.opts && !(S.store.items[i.key] || {}).d && i.sug);
+  const acts = pending(list);
+  let html = `<div class="sec-head"><div class="grow muted">${intro}</div>
+    ${undecided.length ? `<button id="acceptall">Accept ${undecided.length} suggestions</button>` : ''}
+    ${acts.length ? `<button class="primary" id="apply">Apply ${acts.length} change${acts.length > 1 ? 's' : ''} in Aoroa</button>` : ''}</div>
+    <div id="applypanel"></div>`;
+  if (!list.length) html += '<p class="muted">Nothing here for this paper.</p>';
+  let g = null;
+  const sorted = list.slice().sort((a, b) => (a.done - b.done));
+  for (const it of sorted) {
+    if (it.group && it.group !== g) { g = it.group; html += `<div class="group">${esc(g)}</div>`; }
+    const s = S.store.items[it.key] || {};
+    html += `<div class="item${it.done ? ' done' : ''}" data-k="${esc(it.key)}"><div><div class="t">${esc(it.title)}</div>
+      <div class="sub">${it.raw ? it.sub : (it.sub && it.sub.includes('<span') ? it.sub : esc(it.sub || ''))}</div>
+      ${it.rename && !it.done ? `<input type="text" class="note to" value="${esc(s.to || it.rename.to)}" aria-label="New title">` : ''}
+      ${s.d === 'discuss' ? `<input type="text" class="note" value="${esc(s.note || '')}" placeholder="What needs discussing? (saved with your name)">` : ''}
+      ${s.applied ? `<div class="small" style="color:var(--ok)">✓ ${esc(s.applied)}</div>` : ''}${s.error ? `<div class="small" style="color:var(--bad)">${esc(s.error)}</div>` : ''}
+      ${s.by ? `<div class="small muted">${esc(s.by)}, ${esc(s.at)}</div>` : ''}</div>
+      ${it.done ? `<div class="small"><span class="tag ok">done</span> ${esc(it.doneNote || '')}</div>`
+        : `<div class="opts" role="radiogroup" aria-label="${esc(it.title)}">${it.opts.map(([v, l]) => `<label class="${it.sug === v ? 'sug' : ''}" title="${it.sug === v ? 'Suggested' : ''}">
+          <input type="radio" name="${esc(it.key)}" value="${v}" ${s.d === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`}</div>`;
+  }
+  $('#sec').innerHTML = html;
+  document.querySelectorAll('.opts input').forEach(r => r.onchange = () => { decide(r.name, r.value); renderKeepScroll(); });
+  document.querySelectorAll('.item input.note:not(.to)').forEach(n => n.onchange = () => decide(n.closest('.item').dataset.k, 'discuss', n.value));
+  document.querySelectorAll('.item input.to').forEach(n => n.onchange = () => { const k = n.closest('.item').dataset.k; S.store.items[k] = Object.assign(S.store.items[k] || {}, {to: n.value}); decide(k, 'rename'); renderKeepScroll(); });
+  if ($('#acceptall')) $('#acceptall').onclick = () => { undecided.forEach(i => decide(i.key, i.sug)); renderKeepScroll(); };
+  if ($('#apply')) $('#apply').onclick = () => confirmApply(acts);
+}
+function renderKeepScroll() { const y = scrollY; renderPaper(); scrollTo(0, y); }
+
+function confirmApply(acts) {
+  const counts = {}; acts.forEach(i => counts[i.act.label] = (counts[i.act.label] || 0) + 1);
+  $('#applypanel').innerHTML = `<div class="panel"><b>About to change course ${S.live.ou} (${esc(S.live.course.Name)}) in Aoroa:</b>
+    ${Object.entries(counts).map(([k, v]) => `${v} × ${esc(k)}`).join(', ')}. This runs as you (${esc(S.me)}).
+    <p><button class="primary" id="go">Go ahead</button> <button id="cancel">Cancel</button></p><div class="log" id="log" hidden></div></div>`;
+  $('#cancel').onclick = () => { $('#applypanel').innerHTML = ''; };
+  $('#go').onclick = async () => {
+    $('#go').disabled = $('#cancel').disabled = true; const log = $('#log'); log.hidden = false; S.busy = true;
+    const entries = [];
+    for (const it of acts) {
+      const st = S.store.items[it.key];
+      try { const res = await it.act.run(it); st.applied = res + ' (' + now() + ')'; delete st.error; log.textContent += '✓ ' + it.title + ': ' + res + '\n'; entries.push({at: now(), by: S.me, key: it.key, did: res}); }
+      catch (e) { st.error = e.message; log.textContent += '✗ ' + it.title + ': ' + e.message + '\n'; entries.push({at: now(), by: S.me, key: it.key, error: e.message}); }
+      S.dirty.add(it.key); log.scrollTop = log.scrollHeight;
+    }
+    await saveNow(entries); S.busy = false;
+    log.textContent += 'Finished. Re-reading the course…\n';
+    const [target, links] = await Promise.all([toc(S.live.ou), ltiLinks(S.live.ou)]);
+    Object.assign(S.live, {target, links}); S.items = buildItems(S.paper, S.live);
+    setTimeout(renderKeepScroll, 600);
+  };
+}
+
+function renderFinish() {
+  const P = S.paper, items = S.items, pr = progress();
+  const t = tasks(items), acts = pending(items);
+  const notNeeded = items.filter(i => (S.store.items[i.key] || {}).d === 'skip');
+  const discuss = items.filter(i => (S.store.items[i.key] || {}).d === 'discuss');
+  const open = items.filter(i => !i.done && i.opts && !(S.store.items[i.key] || {}).d);
+  const taskText = t.map(i => '- ' + [].concat(i.task.text)[0]).join('\n');
+  const summary = `Migration wizard, ${P.code} (${now()}, ${S.me}):
+- ${pr.decided} of ${pr.total} decisions made, ${items.filter(i => i.done).length} items already in place, ${pr.applied} changes applied by the wizard.
+- ${t.length} tasks for people, ${notNeeded.length} marked not needed, ${discuss.length} need discussion, ${open.length} undecided.
+${t.length ? '\nTasks:\n' + taskText : ''}${discuss.length ? '\n\nNeeds discussion:\n' + discuss.map(i => '- ' + i.title + ': ' + ((S.store.items[i.key] || {}).note || '')).join('\n') : ''}`;
+  $('#sec').innerHTML = `
+    <div class="tiles">
+      <div class="tile"><b>${open.length}</b><span>still to decide</span></div>
+      <div class="tile"><b>${acts.length}</b><span>changes waiting to apply</span></div>
+      <div class="tile"><b>${t.length}</b><span>tasks for people</span></div>
+      <div class="tile"><b>${discuss.length}</b><span>need discussion</span></div>
+      <div class="tile"><b>${notNeeded.length}</b><span>not needed</span></div></div>
+    ${open.length ? `<div class="banner">Still to decide: ${SECTIONS.filter(([k]) => open.some(i => i.sec === k)).map(([k, l]) => `<button class="link" data-go="${k}">${l} (${open.filter(i => i.sec === k).length})</button>`).join(' · ')}</div>` : ''}
+    ${acts.length ? `<div class="banner">Changes chosen but not applied yet: ${SECTIONS.filter(([k]) => acts.some(i => i.sec === k)).map(([k, l]) => `<button class="link" data-go="${k}">${l} (${acts.filter(i => i.sec === k).length})</button>`).join(' · ')}</div>` : ''}
+    <h3 style="margin-top:16px">Summary for the Jira ticket ${P.jira ? esc(P.jira.key) : ''}</h3>
+    <p class="small muted">Copy into a comment on the ticket. The wizard does not post to Jira itself.</p>
+    <textarea id="sum" rows="${Math.min(24, summary.split('\n').length + 1)}" readonly>${esc(summary)}</textarea>
+    <p><button id="copy">Copy summary</button>
+    <label style="margin-left:16px"><input type="checkbox" id="rev" ${S.store.reviewed ? 'checked' : ''}> Paper reviewed in the wizard</label>
+    <span class="saving" id="saving"></span></p>`;
+  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { S.sec = b.dataset.go; renderPaper(); });
+  $('#copy').onclick = () => { $('#sum').select(); navigator.clipboard.writeText($('#sum').value).then(() => { $('#copy').textContent = 'Copied'; }); };
+  $('#rev').onchange = e => { S.store.reviewed = e.target.checked; S.store.reviewedBy = S.me; scheduleSave(); };
+}
+
+// ---------- start ----------
+window.addEventListener('beforeunload', e => { if (S.dirty.size || S.busy) { e.preventDefault(); e.returnValue = ''; } });
+(async () => {
+  try {
+    if (!HUB) throw new Error('Open this page from Aoroa: it has to be stored in a course to work.');
+    const [me, data] = await Promise.all([api('GET', LP + 'users/whoami'), Store.init()]);
+    S.me = me.FirstName + ' ' + me.LastName; $('#who').textContent = S.me;
+    S.data = data;
+    await home();
+  } catch (e) { $('#app').innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+})();
+</script>
+</body>
+</html>

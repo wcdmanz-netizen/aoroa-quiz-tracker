@@ -6,13 +6,15 @@ server on localhost, which writes it under readiness/data/ (git-ignored: it is c
 
     python receiver.py            # listens on http://localhost:8765 until stopped
 
-Only accepts requests from the two university sites, and only writes inside data/.
+Only accepts requests from the two university sites, only writes inside data/, and only serves
+files that were put in data/out/.
 """
 import json, re, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent / "data"
+OUT = DATA / "out"  # files offered back to the browser (wizard upload): only what is copied here
 ORIGINS = {"https://aoroa.otago.ac.nz", "https://medschool.otago.ac.nz"}
 # Chrome blocks a university page from calling localhost directly (Local Network Access). Instead the
 # collector opens /recv.html in a popup and hands it the data with postMessage; that page (same origin
@@ -23,6 +25,13 @@ addEventListener('message', async e => {
   if (!OK.includes(e.origin) || !e.data || !e.data.name) return;
   const r = await fetch('/' + e.data.name, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(e.data.payload)});
   log(e.data.name + ' ' + r.status); e.source.postMessage({saved: e.data.name, status: r.status}, e.origin);
+});
+// Hand a file from data/out/ back to the university page (used to upload the wizard and its data).
+addEventListener('message', async e => {
+  if (!OK.includes(e.origin) || !e.data || !e.data.get) return;
+  const r = await fetch('/out/' + e.data.get, {cache: 'no-store'});
+  log('sent ' + e.data.get + ' ' + r.status);
+  e.source.postMessage({got: e.data.get, status: r.status, text: r.ok ? await r.text() : ''}, e.origin);
 });
 if (opener) opener.postMessage({ready: true}, '*');
 </script>""" % json.dumps(sorted(ORIGINS))
@@ -44,6 +53,14 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        m = re.fullmatch(r"/out/([A-Za-z0-9_.-]{1,80}\.(?:json|html))", self.path)
+        if m and (OUT / m.group(1)).is_file():
+            body = (OUT / m.group(1)).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path != "/recv.html":
             self.send_response(404); self.end_headers(); return
         self.send_response(200)
