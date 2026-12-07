@@ -52,6 +52,10 @@
         const c = {id: String(m.id), module: m.module, name: m.name, section: secName[m.sectionid], visible: !!m.visible};
         if (detail && m.module === 'quiz') c.quiz = await quizSettings(m.id);
         if (detail && m.module === 'assign') c.assign = await assignSettings(m.id);
+        if (detail && m.module === 'lti') {   // which MedMoodle external tool (3 = Echo360 recordings, 2 = reading list)
+          const t = parse(await (await fetch('/course/modedit.php?update=' + m.id)).text()).querySelector('[name=typeid]');
+          c.ltitype = t ? String(t.value) : null;
+        }
         cms.push(c);
       }
       if (detail) {   // label text, to look for in Aoroa pages

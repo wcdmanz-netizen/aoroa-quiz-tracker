@@ -10,7 +10,7 @@ Every check is PASS, FAIL (wrong or missing: fix before sign-off), HAND (only a 
 Quizzes stay in MedMoodle (Med rule), so a quiz is checked twice: its MedMoodle 2027 copy against the 2026 quiz, and
 its Aoroa link (placed, hidden, same dates, grade item) against both.
 """
-import json, re, sys
+import html, json, re, sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -23,8 +23,12 @@ SETTINGS = ["grade", "attempts", "grademethod", "timelimit[number]", "timelimit[
             "completion", "gradepass", "decimalpoints"]
 
 
+# MedMoodle external tool types and the Aoroa link that replaces them (normalised title, display name).
+LTI_EQUIV = {"3": ("echovideo section", "the EchoVideo Section link"), "2": ("ereserve", "the eReserve link")}
+
+
 def norm(s):
-    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+    return re.sub(r"[^a-z0-9]+", " ", html.unescape(s or "").lower()).strip()
 
 
 def when(s):
@@ -171,12 +175,24 @@ def validate(code):
         check(c["name"], "No Aoroa equivalent", "INFO", NO_EQUIV[c["module"]])
     other = [c for c in other if c["module"] not in NO_EQUIV]
     missing = [c for c in other if norm(c["name"]) not in titles]
-    check("Files, links and folders", "Same title in Aoroa", "PASS", f"{len(other) - len(missing)} of {len(other)} found.")
+    where = {}
+    for t in a["topics"]:
+        where.setdefault(norm(t["title"]), " › ".join(t["path"]))
+        for i, p in enumerate(t["path"]):
+            where.setdefault(norm(p), " › ".join(t["path"][:i + 1]))
+    for c in other:
+        if c not in missing:
+            check(c["name"], f"{c['module'].capitalize()} in Aoroa", "PASS", f"In {where.get(norm(c['name']), 'Aoroa')}")
     for c in missing:
-        if c["module"] == "url":
+        if not c["visible"]:
+            check(c["name"], "Not needed in Aoroa", "INFO", f"Hidden from students in Moodle 2026 ({c['module']}), so not carried over.")
+        elif c["module"] == "url":
             check(c["name"], "Link in Aoroa", "HAND", "Not in Aoroa. If the wizard removed it as a dead link, fine (Med rule); otherwise add it.")
+        elif c["module"] == "lti" and LTI_EQUIV.get(c.get("ltitype"), ("", ""))[0] in titles:
+            check(c["name"], "External tool in Aoroa", "PASS", f"Covered by {LTI_EQUIV[c['ltitype']][1]} in Mea Hirahira | Essentials.")
         elif c["module"] == "lti":
-            check(c["name"], "External tool in Aoroa", "HAND", "Not in Aoroa. Recordings now come through the EchoVideo link in Essentials; confirm with the convenor.")
+            check(c["name"], "External tool in Aoroa", "HAND", "A Moodle external tool (recordings or readings) with no Aoroa link. "
+                  "Recordings come through the EchoVideo link and readings through eReserve, both in Mea Hirahira | Essentials: add them there.")
         else:
             check(c["name"], f"{c['module'].capitalize()} in Aoroa", "FAIL", "Nothing with this title in Aoroa.")
     labels = [c for c in src["cms"] if c["module"] == "label"]
@@ -211,7 +227,8 @@ def markdown(v):
             L += [f"## {title}", ""] + [f"- [ ] **{r['item']}**: {r['check']}. {r['detail']}" for r in rs] + [""]
     L += ["## Every check", "", "| Item | Check | Result | Detail |", "|---|---|---|---|"]
     for r in sorted(v["rows"], key=lambda r: (r["item"], order[r["status"]])):
-        L.append(f"| {r['item']} | {r['check']} | {r['status']} | {r['detail'].replace('|', '/')} |")
+        cell = lambda s: html.unescape(s).replace("|", "/")
+        L.append(f"| {cell(r['item'])} | {cell(r['check'])} | {r['status']} | {cell(r['detail'])} |")
     return "\n".join(L) + "\n"
 
 
