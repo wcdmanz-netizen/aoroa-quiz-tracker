@@ -15,7 +15,7 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent / "data"
 OUT = DATA / "out"  # files offered back to the browser (wizard upload): only what is copied here
-ORIGINS = {"https://aoroa.otago.ac.nz", "https://medschool.otago.ac.nz"}
+ORIGINS = {"https://aoroa.otago.ac.nz", "https://medschool.otago.ac.nz", "https://otagotest.brightspace.com"}
 # Chrome blocks a university page from calling localhost directly (Local Network Access). Instead the
 # collector opens /recv.html in a popup and hands it the data with postMessage; that page (same origin
 # as this server) saves it. It accepts messages only from the two university sites.
@@ -53,7 +53,7 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        m = re.fullmatch(r"/out/([A-Za-z0-9_.-]{1,80}\.(?:json|html))", self.path)
+        m = re.fullmatch(r"/out/([A-Za-z0-9_.-]{1,120}\.(?:json|html))", self.path)
         if m and (OUT / m.group(1)).is_file():
             body = (OUT / m.group(1)).read_bytes()
             self.send_response(200)
@@ -72,12 +72,13 @@ class H(BaseHTTPRequestHandler):
         if self.headers.get("Origin", "") not in ORIGINS | {SELF}:
             self.send_response(403); self.end_headers(); return
         name = self.path.strip("/")
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}\.json", name):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}\.json", name):
             self.send_response(400); self.end_headers(); return
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         json.loads(body)  # must be JSON
         DATA.mkdir(exist_ok=True)
-        (DATA / name).write_bytes(body)
+        # Moodle → test exports (m2b_*) go straight to out/, where the test tab reads them back.
+        ((OUT if name.startswith("m2b_") else DATA) / name).write_bytes(body)
         print(f"saved {name} ({len(body):,} bytes)", flush=True)
         self.send_response(200)
         self._cors()

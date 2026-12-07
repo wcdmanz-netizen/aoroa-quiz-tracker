@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migration decisions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact, a working list for busy staff
+   IDEA: a sign-off docket: each item a slip waiting for a tick and a name
+   PICTURE: the docket itself, with a per-paper tally strip above it
+   COLOUR and TYPE: cobalt title strip, white slips, pale cobalt zones; Space Grotesk + Inter
+   LAYOUT: strip, tally, filters, one column of slips */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0d1220,#e8ecf8);--mut:light-dark(#4a5470,#9aa5c4);
+--zone:light-dark(#eef2ff,#131a30);--line:light-dark(#cfd8f5,#26304f);--co:#1240e0;--co2:light-dark(#1240e0,#7d9bff);--ok:light-dark(#0b7a43,#4fd18f);--warn:light-dark(#a35a00,#f2b45a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0}
+.strip{background:var(--co);color:#fff;padding:22px max(5vw,16px) 20px}
+.strip h1{font-size:clamp(28px,4.4vw,44px);line-height:1.05;text-wrap:balance}
+.strip p{margin:8px 0 0;max-width:68ch;color:#dfe6ff}
+.wrap{max-width:1040px;margin:0 auto;padding:0 max(4vw,16px)}
+.tally{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:22px 0 8px}
+.t{background:var(--zone);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.t b{font:600 15px "Space Grotesk",sans-serif;display:block}
+.t .n{font-size:13px;color:var(--mut)}
+.bar{height:8px;border-radius:4px;background:var(--line);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 6px}
+.filters label{font-size:13px;color:var(--mut)}
+select,textarea,button{font:inherit;font-size:16px}
+select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.status{font-size:13px;color:var(--mut);margin:4px 0 14px}
+.slip{border:1px solid var(--line);border-left:6px solid var(--warn);border-radius:8px;padding:16px 18px;margin:0 0 14px;background:var(--bg)}
+.slip.done{border-left-color:var(--ok)}
+.meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--mut)}
+.meta .pp{font-weight:600;color:var(--co2)}
+.slip h3{font-size:19px;line-height:1.25;margin:6px 0 4px}
+.q{font-weight:500;margin:6px 0}
+.ctx{font-size:14px;color:var(--mut);margin:0 0 10px;max-width:70ch}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.opt{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--zone);color:var(--ink);cursor:pointer;text-align:left}
+.opt[aria-pressed=true]{background:var(--co);border-color:var(--co);color:#fff}
+.opt:focus-visible,select:focus-visible,textarea:focus-visible,.save:focus-visible{outline:3px solid var(--co2);outline-offset:2px}
+textarea{width:100%;min-height:64px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.save{min-height:44px;padding:0 18px;border:0;border-radius:6px;background:var(--co);color:#fff;font-weight:600;cursor:pointer}
+.save:disabled{opacity:.5;cursor:default}
+.who{font-size:13px;color:var(--ok)}
+.msg{font-size:13px;color:var(--warn)}
+.empty{padding:30px;text-align:center;color:var(--mut);background:var(--zone);border-radius:8px}
+footer{font-size:13px;color:var(--mut);padding:20px 0 40px}
+@media(max-width:600px){.slip{padding:14px}}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .4s ease}}
+</style>
+</head>
+<body>
+<header class="strip">
+  <h1>Med paper migration: decisions we need from you</h1>
+  <p>Claude moved these papers from MedMoodle to Aoroa and checked every item. The items below can't be settled automatically. Pick an answer, add a note if it helps, and press Save. Your name and the time are recorded with it.</p>
+</header>
+<main class="wrap">
+  <section class="tally" id="tally" aria-label="Decisions per paper"></section>
+  <div class="filters">
+    <label for="fp">Paper</label><select id="fp"><option value="">All papers</option></select>
+    <label for="fs">Show</label><select id="fs"><option value="open">Still open</option><option value="">All</option><option value="done">Decided</option></select>
+  </div>
+  <p class="status" id="status" role="status">Loading decisions…</p>
+  <section id="list" aria-live="polite"></section>
+  <footer>Decisions are saved for everyone who can open this page. Claude reads them and carries them out in Aoroa and MedMoodle.</footer>
+</main>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let D = [], A = {}, db = null, user = null, me = null, names = {};
+const draft = {};
+const fmt = t => { try { return new Date(t).toLocaleString(undefined, {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'}); } catch (e) { return ''; } };
+
+function render() {
+  const fp = $('#fp').value, fs = $('#fs').value;
+  const papers = [...new Set(D.map(d => d.paper))];
+  const sel = $('#fp'), cur = sel.value;
+  sel.innerHTML = '<option value="">All papers</option>' + papers.map(p => `<option${p === cur ? ' selected' : ''}>${esc(p)}</option>`).join('');
+  $('#tally').innerHTML = papers.map(p => {
+    const all = D.filter(d => d.paper === p), done = all.filter(d => A[d.id]).length;
+    return `<div class="t"><b>${esc(p)}</b><span class="n">${done} of ${all.length} decided</span><div class="bar"><i style="width:${all.length ? Math.round(100 * done / all.length) : 0}%"></i></div></div>`;
+  }).join('');
+  const rows = D.filter(d => (!fp || d.paper === fp) && (!fs || (fs === 'done') === !!A[d.id]));
+  const open = D.filter(d => !A[d.id]).length;
+  $('#status').textContent = D.length ? `${open} open, ${D.length - open} decided.` + (db ? '' : ' Saving is unavailable in this view: open the page on claude.ai while signed in.') : '';
+  if (!rows.length) { $('#list').innerHTML = `<div class="empty">${D.length ? 'Nothing here with these filters.' : 'No decisions yet.'}</div>`; return; }
+  $('#list').innerHTML = rows.map(d => {
+    const a = A[d.id], pick = draft[d.id]?.choice ?? a?.choice ?? '', note = draft[d.id]?.note ?? a?.note ?? '';
+    const changed = !a || pick !== a.choice || note !== (a.note || '');
+    return `<article class="slip${a ? ' done' : ''}" data-id="${esc(d.id)}">
+      <div class="meta"><span class="pp">${esc(d.paper)}</span>${d.jira ? `<span>${esc(d.jira)}</span>` : ''}${d.where ? `<span>${esc(d.where)}</span>` : ''}</div>
+      <h3>${esc(d.item)}</h3>
+      <p class="q">${esc(d.question)}</p>
+      <p class="ctx">${esc(d.context)}</p>
+      <div class="opts" role="group" aria-label="Choices">${(d.options || []).map(o => `<button type="button" class="opt" aria-pressed="${o === pick}" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+      <label class="ctx" for="n-${esc(d.id)}">Note (optional)</label>
+      <textarea id="n-${esc(d.id)}" data-note>${esc(note)}</textarea>
+      <div class="row"><button type="button" class="save" ${!db || !pick || !changed ? 'disabled' : ''}>${a ? 'Update decision' : 'Save decision'}</button>
+      ${a ? `<span class="who">Decided by ${esc(names[a.by] || 'a colleague')} · ${esc(fmt(a.at))}</span>` : ''}<span class="msg" data-msg></span></div>
+    </article>`;
+  }).join('');
+}
+
+async function resolveNames() {
+  if (!user) return;
+  const ids = [...new Set(Object.values(A).map(a => a.by).filter(Boolean))];
+  if (!ids.length) return;
+  try { const ps = await user.profiles(ids); for (const id of ids) names[id] = (ps[id] && ps[id].name) || 'a colleague'; } catch (e) {}
+}
+
+$('#fp').addEventListener('change', render);
+$('#fs').addEventListener('change', render);
+$('#list').addEventListener('click', async e => {
+  const card = e.target.closest('.slip'); if (!card) return;
+  const id = card.dataset.id, d = draft[id] || (draft[id] = {});
+  if (e.target.matches('.opt')) { d.choice = e.target.dataset.o; d.note = card.querySelector('[data-note]').value; render(); return; }
+  if (e.target.matches('.save')) {
+    const choice = d.choice ?? A[id]?.choice, note = card.querySelector('[data-note]').value.trim();
+    if (!choice || !db) return;
+    e.target.disabled = true;
+    try {
+      await db.doc('answers/' + id).set({choice, note, by: me || '', at: new Date().toISOString()});
+      delete draft[id];
+    } catch (err) {
+      card.querySelector('[data-msg]').textContent = 'Not saved: you may only have view access. Ask David for edit access.';
+      e.target.disabled = false;
+    }
+  }
+});
+$('#list').addEventListener('input', e => {
+  if (!e.target.matches('[data-note]')) return;
+  const card = e.target.closest('.slip'), id = card.dataset.id;
+  (draft[id] || (draft[id] = {})).note = e.target.value;
+  const a = A[id], btn = card.querySelector('.save'), pick = draft[id].choice ?? a?.choice;
+  btn.disabled = !db || !pick || (a && pick === a.choice && e.target.value === (a.note || ''));
+});
+
+const timer = setTimeout(() => { if (!D.length) $('#status').textContent = 'Still loading. If this stays, sign in to claude.ai and reopen the page.'; }, 10000);
+(async () => {
+  db = await claude.use('db');
+  user = await claude.use('user');
+  if (!db) { clearTimeout(timer); $('#status').textContent = 'Sign in to claude.ai to see and record decisions.'; return; }
+  try { me = user ? await user.id() : null; } catch (e) {}
+  db.collection('decisions').onSnapshot(s => {
+    clearTimeout(timer);
+    D = s.docs.map(x => Object.assign({id: x.id}, x.data())).sort((a, b) => (a.order || 0) - (b.order || 0));
+    render();
+  }, () => { clearTimeout(timer); $('#status').textContent = 'Could not load the decisions.'; });
+  db.collection('answers').onSnapshot(async s => {
+    A = {}; s.docs.forEach(x => { A[x.id] = x.data(); });
+    await resolveNames(); render();
+  }, () => {});
+})();
+}
+</script>
+</body>
+</html>
