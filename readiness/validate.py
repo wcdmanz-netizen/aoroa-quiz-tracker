@@ -60,7 +60,7 @@ def restriction(js, groups):
     parts = []
     for c in a.get("c", []):
         if c.get("type") == "group":
-            parts.append(f"group {names.get(c.get('id'), 'any group') if c.get('id') else 'any group'}")
+            parts.append(f"in group {names.get(c.get('id'), c.get('id'))}" if c.get("id") else "in any group")
         elif c.get("type") == "date":
             parts.append(f"date {c.get('d')} {datetime.fromtimestamp(c.get('t', 0)).date()}")
         else:
@@ -151,7 +151,11 @@ def validate(code):
             continue
         check(name, "Assignment folder in Aoroa", "PASS", f"folder {f['id']}")
         check(name, "Due date one year on", "PASS" if shifted(s.get("duedate"), f["due"]) else "FAIL", f"2026 {nz(s.get('duedate'))} → Aoroa {nz(f['due'])}")
-        if s.get("grade"):
+        if s.get("gradetype") == "none":
+            check(name, "Worth the same", "INFO", f"Not graded in Moodle (type None); Aoroa gives it {f['max']}. Fine if the convenor wanted that.")
+        elif s.get("gradetype") == "scale":
+            check(name, "Worth the same", "HAND", f"Moodle grades it on the scale \"{s.get('scale')}\"; Aoroa out of {f['max']}. Check the Aoroa grade scheme matches.")
+        elif s.get("grade"):
             ok = f["max"] is not None and abs(float(f["max"]) - float(s["grade"])) < 1e-6
             check(name, "Worth the same", "PASS" if ok else "FAIL", f"Moodle {s['grade']}, Aoroa {f['max']}")
         if s.get("availability"):
@@ -176,8 +180,17 @@ def validate(code):
         else:
             check(c["name"], f"{c['module'].capitalize()} in Aoroa", "FAIL", "Nothing with this title in Aoroa.")
     labels = [c for c in src["cms"] if c["module"] == "label"]
-    if labels:
-        check("Moodle labels", "Text came across as pages", "HAND", f"{len(labels)} labels. Their text lives in converted pages; check them in the wizard's Pages tab.")
+    body = norm(a.get("text", ""))
+    for c in labels:
+        # Share of the label's 4-word runs that appear in Aoroa's pages: robust to Moodle repeating a truncated name first.
+        words = norm(re.sub(r"^Select activity", "", c.get("text", ""))).split()
+        runs = {" ".join(words[i:i + 4]) for i in range(max(1, len(words) - 3))} if words else set()
+        share = sum(r in body for r in runs) / len(runs) if runs else 0
+        if len(words) < 12:   # a heading-only label: its name as a unit, topic or phrase is enough
+            share = 1.0 if norm(c["name"]) in body or norm(c["name"]) in titles else share
+        found = share >= 0.6
+        check(f"Label: {c['name'][:50]}", "Text is in an Aoroa page", "PASS" if found else ("HAND" if not body else "FAIL"),
+              f"{share:.0%} of its wording found" + ("" if found else ". Check the wizard's Pages tab."))
     leftover = [q for q in a["quizzes"]]
     check("Aoroa quizzes", "None left in Aoroa (Med rule: quizzes stay in MedMoodle)", "PASS" if not leftover else "FAIL",
           "; ".join(q["name"] for q in leftover))

@@ -33,7 +33,10 @@
       const fd = new FormData(f), o = {name: String(fd.get('name'))};
       for (const k of ['allowsubmissionsfromdate', 'duedate', 'cutoffdate', 'gradingduedate'])
         o[k] = fd.get(k + '[enabled]') === '1' ? new Date(+fd.get(k + '[year]'), fd.get(k + '[month]') - 1, +fd.get(k + '[day]'), +fd.get(k + '[hour]'), +fd.get(k + '[minute]')).toISOString() : null;
-      o.grade = fd.get('grade[modgrade_point]') || fd.get('grade');
+      // modgrade_point keeps its default (100) even when the type is "none" or a scale, so read the type too.
+      o.gradetype = fd.get('grade[modgrade_type]') || 'point';
+      o.grade = o.gradetype === 'point' ? (fd.get('grade[modgrade_point]') || fd.get('grade')) : null;
+      if (o.gradetype === 'scale') { const s = f.querySelector('[name="grade[modgrade_scale]"]'); o.scale = s && s.selectedOptions[0] ? s.selectedOptions[0].text : fd.get('grade[modgrade_scale]'); }
       o.availability = String(fd.get('availabilityconditionsjson') || '');
       return o;
     };
@@ -50,6 +53,13 @@
         if (detail && m.module === 'quiz') c.quiz = await quizSettings(m.id);
         if (detail && m.module === 'assign') c.assign = await assignSettings(m.id);
         cms.push(c);
+      }
+      if (detail) {   // label text, to look for in Aoroa pages
+        const page = parse(await (await fetch('/course/view.php?id=' + courseid)).text());
+        for (const c of cms.filter(c => c.module === 'label')) {
+          const el = page.querySelector('#module-' + c.id + ' .description, #module-' + c.id + ' .contentwithoutlink, #module-' + c.id);
+          c.text = el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
+        }
       }
       return {id: courseid, groups: groups.map(g => ({id: g.id, name: g.name})), cms, tools: await tools(courseid)};
     };
@@ -85,7 +95,13 @@
       const groups = [];
       for (const gc of groupCats) for (const g of await api('GET', LP + ou + '/groupcategories/' + gc.GroupCategoryId + '/groups/').catch(() => []))
         groups.push({category: gc.Name, name: g.Name, members: (g.Enrollments || []).length});
-      const out = {code, ou, at: new Date().toISOString(), topics, links,
+      // All the words students can read in Content: unit descriptions and HTML pages (for the label check).
+      const mods = []; const walkM = m => { mods.push(m.Title + ' ' + ((m.Description || {}).Html || '')); (m.Modules || []).forEach(walkM); };
+      (toc.Modules || []).forEach(walkM);
+      let text = mods.join(' ');
+      for (const t of topics.filter(t => /\.html?$/i.test(t.url))) text += ' ' + await (await fetch(t.url)).text().catch(() => '');
+      text = new DOMParser().parseFromString(text, 'text/html').body.textContent.replace(/\s+/g, ' ');
+      const out = {code, ou, at: new Date().toISOString(), topics, links, text,
         grades: grades.map(g => ({id: g.Id, name: g.Name, max: g.MaxPoints, category: g.CategoryId, type: g.GradeType})),
         categories: cats.map(c => ({id: c.Id, name: c.Name})),
         folders: folders.map(f => ({id: f.Id, name: f.Name, due: f.DueDate, start: f.Availability && f.Availability.StartDate, end: f.Availability && f.Availability.EndDate,
