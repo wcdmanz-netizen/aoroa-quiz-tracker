@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Med migration decisions</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact; a working page for busy Med staff
+   IDEA: a migration docket: a tally of what came across, then a slip for each decision
+   PICTURE: per-paper stacked bars (copied / placeholder / needs a decision) as the first screen
+   COLOUR and TYPE: cobalt strip, white, pale cobalt zones; Space Grotesk + Inter
+   LAYOUT: strip with headline figures, paper bars, filters, one column of slips */
+:root{--bg:#fff;--ink:#0d1220;--mut:#4a5470;--zone:#eef2ff;--line:#d5ddf5;--co:#1240e0;--co2:#8fa7ff;--amb:#c77700;--gray:#c4cad8;--ok:#0b7a43}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0}
+.strip{background:var(--co);color:#fff;padding:24px max(4vw,16px)}
+.strip h1{font-size:clamp(26px,3.6vw,40px);line-height:1.08;text-wrap:balance;max-width:28ch}
+.strip p{margin:8px 0 0;color:#dfe6ff;max-width:70ch}
+.figs{display:flex;flex-wrap:wrap;gap:12px 36px;margin-top:18px}
+.figs div{font-size:13px;color:#dfe6ff}.figs b{display:block;font:600 clamp(26px,3.4vw,36px)/1.1 "Space Grotesk",sans-serif;color:#fff}
+.wrap{max-width:1100px;margin:0 auto;padding:0 max(3vw,14px)}
+h2{font-size:22px;margin:26px 0 6px}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mut);margin:4px 0 10px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.bars{display:grid;gap:4px}
+.br{display:grid;grid-template-columns:150px minmax(0,1fr) 48px;gap:10px;align-items:center;font-size:13px;padding:2px 4px;border-radius:4px;cursor:pointer;border:0;background:none;text-align:left;font-family:inherit;color:inherit;min-height:30px}
+.br:hover,.br.on{background:var(--zone)}.br:focus-visible{outline:3px solid var(--co);outline-offset:1px}
+.br .lab{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.br .tr{display:flex;height:14px;gap:2px}.br .tr span{height:100%;border-radius:3px}
+.br .pc{text-align:right;font-variant-numeric:tabular-nums;color:var(--mut)}
+.br .skip{font-size:12px;color:var(--mut)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:22px 0 4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
+select,textarea,button{font:inherit;font-size:16px}
+select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.status{font-size:13px;color:var(--mut);margin:0 0 12px}
+.slip{border:1px solid var(--line);border-left:6px solid var(--amb);border-radius:8px;padding:14px 16px;margin:0 0 12px}
+.slip.done{border-left-color:var(--ok)}
+.meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mut)}.meta b{color:var(--co)}
+.slip h3{font-size:18px;margin:4px 0}
+.q{margin:4px 0 8px}
+details{font-size:14px;color:var(--mut);margin-bottom:8px}summary{cursor:pointer;min-height:32px;padding-top:4px}
+details ul{margin:4px 0;padding-left:20px}
+.opts{display:flex;flex-wrap:wrap;gap:8px}
+.opt{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--zone);cursor:pointer;text-align:left;color:var(--ink)}
+.opt[aria-pressed=true]{background:var(--co);border-color:var(--co);color:#fff}
+.opt:focus-visible,.save:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--co);outline-offset:2px}
+textarea{width:100%;min-height:56px;margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.save{min-height:44px;padding:0 18px;border:0;border-radius:6px;background:var(--co);color:#fff;font-weight:600;cursor:pointer}.save:disabled{opacity:.45;cursor:default}
+.who{font-size:13px;color:var(--ok)}.msg{font-size:13px;color:#b3261e}
+.empty{padding:28px;text-align:center;color:var(--mut);background:var(--zone);border-radius:8px}
+footer{font-size:13px;color:var(--mut);padding:24px 0 40px}
+a{color:var(--co)}
+@media(max-width:600px){.br{grid-template-columns:96px minmax(0,1fr) 40px}}
+</style>
+</head>
+<body>
+<header class="strip">
+  <h1>Med papers moved from MedMoodle into Brightspace test overnight</h1>
+  <p>Claude read each paper's 2026 MedMoodle course and rebuilt it in its 2027 course on the test site, checking every file byte for byte. What's left is below: one decision per paper and kind of item. Pick an answer and press Save. Your name and the time are recorded.</p>
+  <div class="figs" id="figs"></div>
+</header>
+<main class="wrap">
+  <h2>What came across, paper by paper</h2>
+  <div class="key"><span><i style="background:var(--co)"></i>Copied automatically</span><span><i style="background:var(--co2)"></i>Quiz placeholder (stays in MedMoodle)</span><span><i style="background:var(--amb)"></i>Needs a decision</span></div>
+  <div class="bars" id="bars" role="list"></div>
+  <h2>Decide once for every paper</h2>
+  <p class="status">Set a rule for each kind of item. It applies to every paper unless that paper's own card below says otherwise.</p>
+  <section id="rules"></section>
+  <h2>Paper by paper</h2>
+  <div class="filters">
+    <label for="fy">Year</label><select id="fy"><option value="">All years</option></select>
+    <label for="fp">Paper</label><select id="fp"><option value="">All papers</option></select>
+    <label for="fs">Show</label><select id="fs"><option value="open">Still open</option><option value="">All</option><option value="done">Decided</option></select>
+  </div>
+  <p class="status" id="status" role="status">Loading answers…</p>
+  <section id="list" aria-live="polite"></section>
+  <footer>Answers are saved as posts in the "Migration decisions" discussion of this paper, so only people enrolled here can see or give them. Claude reads them and carries them out on the test site. <span id="me"></span></footer>
+</main>
+<script>
+{
+const D = /*DATA*/null;
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const API = `/d2l/api/le/1.100/${D.ou}/discussions/forums/${D.forum}/topics/${D.topic}/posts/`;
+const tok = () => { try { return localStorage['XSRF.Token'] || ''; } catch (e) { return ''; } };
+const yr = c => (c.match(/^2027d(\d)/) || [])[1] || '?';
+let A = {}, draft = {}, loaded = false;
+const t = D.totals, n = ['replicated','placeholder','partial','not replicated','error'].reduce((s, k) => s + (t[k] || 0), 0);
+const built = D.papers.filter(p => p.items != null);
+$('#figs').innerHTML = [[built.length, 'papers built in test'], [n.toLocaleString(), 'MedMoodle items read'], [(t.replicated || 0).toLocaleString(), 'copied automatically'],
+  [Math.round(100 * (t.replicated || 0) / (n || 1)) + '%', 'of everything'], [(D.rules || []).length, 'rules to set once']].map(([v, l]) => `<div><b>${esc(v)}</b>${esc(l)}</div>`).join('');
+$('#fy').innerHTML += [...new Set(D.papers.map(p => yr(p.code)))].sort().map(y => `<option value="${esc(y)}">Year ${esc(y)}</option>`).join('');
+const fmt = s => { try { return new Date(s).toLocaleString(undefined, {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}); } catch (e) { return ''; } };
+
+function bars() {
+  const fy = $('#fy').value, fp = $('#fp').value;
+  $('#bars').innerHTML = D.papers.filter(p => !fy || yr(p.code) === fy).map(p => {
+    const lab = esc(p.code.replace(/^2027/, ''));
+    if (p.items == null) return `<div class="br" role="listitem"><span class="lab">${lab}</span><span class="skip">${esc(p.note || 'not built')}</span><span></span></div>`;
+    const a = p.replicated || 0, b = p.placeholder || 0, c = (p.partial || 0) + (p['not replicated'] || 0) + (p.error || 0), tot = a + b + c || 1;
+    const seg = (v, col, what) => v ? `<span style="width:${100 * v / tot}%;background:${col}" title="${v} ${what}"></span>` : '';
+    return `<button class="br${fp === p.code ? ' on' : ''}" role="listitem" data-p="${esc(p.code)}" aria-label="${lab}: ${a} of ${tot} copied, ${c} need a decision"><span class="lab">${lab}</span><span class="tr">${seg(a, 'var(--co)', 'copied')}${seg(b, 'var(--co2)', 'quiz placeholders')}${seg(c, 'var(--amb)', 'need a decision')}</span><span class="pc">${Math.round(100 * a / tot)}%</span></button>`;
+  }).join('');
+}
+const card = (d, a, ruleA) => {
+  const pick = draft[d.id]?.choice ?? a?.choice ?? '', note = draft[d.id]?.note ?? a?.note ?? '';
+  const changed = !a || pick !== a.choice || note !== (a.note || '');
+  const p = D.papers.find(x => x.code === d.paper);
+  return `<article class="slip${a || ruleA ? ' done' : ''}" data-id="${esc(d.id)}">
+    <div class="meta"><b>${esc(d.paper)}</b><span>${esc(d.kind)}</span>${d.count ? `<span>${d.count} item${d.count > 1 ? 's' : ''}</span>` : ''}${p && p.ou ? `<a href="https://otagotest.brightspace.com/d2l/home/${esc(p.ou)}" target="_blank" rel="noopener">Open in test</a>` : ''}</div>
+    <h3>${esc(d.kind)}</h3><p class="q">${esc(d.question)}</p>
+    ${!a && ruleA ? `<p class="who">Covered by the all-papers rule: ${esc(ruleA.choice)}. Choose below only to do something different for this paper.</p>` : ''}
+    ${d.items.length ? `<details><summary>Which items</summary><ul>${d.items.map(i => `<li>${esc(i.name)}${i.unit ? ` <span>(${esc(i.unit)})</span>` : ''}</li>`).join('')}</ul></details>` : ''}
+    <div class="opts" role="group" aria-label="Choices">${d.options.map(o => `<button type="button" class="opt" aria-pressed="${o === pick}" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+    <label><span class="meta">Note (optional)</span><textarea data-note>${esc(note)}</textarea></label>
+    <div class="row"><button type="button" class="save" ${!pick || !changed ? 'disabled' : ''}>${a ? 'Update decision' : 'Save decision'}</button>
+    ${a ? `<span class="who">Decided by ${esc(a.by)} · ${esc(fmt(a.at))}</span>` : ''}<span class="msg" data-msg></span></div></article>`;
+};
+const settled = d => A[d.id] || A['ALL:' + d.k];
+function render() {
+  $('#rules').innerHTML = (D.rules || []).map(r => card(r, A[r.id], null)).join('');
+  const fy = $('#fy').value, fp = $('#fp').value, fs = $('#fs').value;
+  const sel = $('#fp'), cur = sel.value, ps = [...new Set(D.decisions.map(d => d.paper))].filter(p => !fy || yr(p) === fy);
+  sel.innerHTML = '<option value="">All papers</option>' + ps.map(p => `<option value="${esc(p)}"${p === cur ? ' selected' : ''}>${esc(p)}</option>`).join('');
+  bars();
+  const rows = D.decisions.filter(d => (!fy || yr(d.paper) === fy) && (!fp || d.paper === fp) && (!fs || (fs === 'done') === !!settled(d)));
+  const open = D.decisions.filter(d => !settled(d)).length;
+  $('#status').textContent = loaded ? `${open} of ${D.decisions.length} decisions still open. Showing ${rows.length}.` : $('#status').textContent;
+  if (!rows.length) { $('#list').innerHTML = '<div class="empty">Nothing here with these filters.</div>'; return; }
+  $('#list').innerHTML = rows.map(d => card(d, A[d.id], A['ALL:' + d.k])).join('');
+}
+async function load() {
+  try {
+    const r = await fetch(API, {credentials: 'same-origin'});
+    if (!r.ok) throw new Error(r.status);
+    const posts = await r.json(); A = {};
+    posts.sort((x, y) => new Date(x.DatePosted) - new Date(y.DatePosted)).forEach(p => {
+      let v = null; const m = p.Message || {}, raw = (m.Text || new DOMParser().parseFromString(m.Html || '', 'text/html').body.textContent || '').trim(); try { v = JSON.parse(raw); } catch (e) {}
+      if (v && v.id) A[v.id] = {choice: v.choice, note: v.note || '', by: p.PostingUserDisplayName || 'a colleague', at: p.DatePosted};
+    });
+    loaded = true;
+  } catch (e) { $('#status').textContent = 'Could not read saved answers (' + e.message + '). Open this page inside Aoroa while signed in.'; }
+  render();
+}
+$('#fy').addEventListener('change', () => { $('#fp').value = ''; render(); });
+$('#fp').addEventListener('change', render); $('#fs').addEventListener('change', render);
+$('#bars').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (!b) return; $('#fp').value = $('#fp').value === b.dataset.p ? '' : b.dataset.p; $('#fs').value = ''; render(); $('#list').scrollIntoView({behavior: 'smooth'}); });
+const onClick = async e => {
+  const card = e.target.closest('.slip'); if (!card) return;
+  const id = card.dataset.id, d = draft[id] || (draft[id] = {});
+  if (e.target.matches('.opt')) { d.choice = e.target.dataset.o; d.note = card.querySelector('[data-note]').value; render(); return; }
+  if (!e.target.matches('.save')) return;
+  const choice = d.choice ?? A[id]?.choice, note = card.querySelector('[data-note]').value.trim(); if (!choice) return;
+  e.target.disabled = true;
+  try {
+    const r = await fetch(API, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'X-Csrf-Token': tok()},
+      body: JSON.stringify({ParentPostId: null, Subject: id.slice(0, 200), Message: {Content: JSON.stringify({id, choice, note}), Type: 'Text'}, IsAnonymous: false})});
+    if (!r.ok) throw new Error(r.status);
+    delete draft[id]; await load();
+  } catch (err) { card.querySelector('[data-msg]').textContent = 'Not saved (' + err.message + '). You may need to be enrolled in this paper.'; e.target.disabled = false; }
+};
+$('#list').addEventListener('click', onClick); $('#rules').addEventListener('click', onClick);
+const onInput = e => { if (!e.target.matches('[data-note]')) return; const card = e.target.closest('.slip'), id = card.dataset.id;
+  (draft[id] || (draft[id] = {})).note = e.target.value; const a = A[id], pick = draft[id].choice ?? a?.choice;
+  card.querySelector('.save').disabled = !pick || (a && pick === a.choice && e.target.value === (a.note || '')); };
+$('#list').addEventListener('input', onInput); $('#rules').addEventListener('input', onInput);
+fetch('/d2l/api/lp/1.64/users/whoami', {credentials: 'same-origin'}).then(r => r.ok ? r.json() : null).then(w => { if (w) $('#me').textContent = 'Signed in as ' + w.FirstName + ' ' + w.LastName + '.'; }).catch(() => {});
+render(); load();
+}
+</script>
+</body>
+</html>

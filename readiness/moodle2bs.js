@@ -55,8 +55,15 @@
         const it = {cmid: id, module: m.module, name: m.name, visible: !!m.visible};
         try {
           if (m.module === 'resource') {
-            const d = await page('/mod/resource/view.php?id=' + id + '&redirect=0'), a = d.querySelector('.resourceworkaround a, a[href*="pluginfile"]');
-            if (a) it.files = [await fileOf(a)];
+            const resp = await fetch('/mod/resource/view.php?id=' + id + '&redirect=0');
+            if (!/text\/html/.test(resp.headers.get('content-type') || '')) {   // Moodle sends some files straight back
+              const b = await resp.blob(), cd = resp.headers.get('content-disposition') || '';
+              const fn = (cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i) || [])[1] || resp.url.split('/').pop().split('?')[0] || ('file_' + id);
+              it.files = [{fname: decodeURIComponent(fn), mime: b.type, bytes: b.size, b64: b.size <= MAXFILE ? await b64(b) : null}];
+            } else {
+              const d = parse(await resp.text()), a = d.querySelector('.resourceworkaround a, a[href*="pluginfile"]');
+              if (a) it.files = [await fileOf(a)];
+            }
           } else if (m.module === 'folder') {
             const d = await page('/mod/folder/view.php?id=' + id), seen = new Set(); it.files = [];
             for (const a of d.querySelectorAll('a[href*="pluginfile.php"]')) { const k = a.href.split('?')[0]; if (seen.has(k)) continue; seen.add(k); it.files.push(await fileOf(a)); }
@@ -115,7 +122,7 @@
     const htmlDoc = (title, body) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${title.replace(/</g, '&lt;')}</title></head><body>${body}</body></html>`;
     window.m2bImport = async (code, ou) => {
       const man = await get(`m2b_${code}.json`); if (!man) throw new Error('no export for ' + code);
-      const c = await call('GET', '/d2l/api/lp/1.64/courses/' + ou), base = `/content/enforced/${ou}-${c.Code}/m2b`;
+      const c = await call('GET', '/d2l/api/lp/1.64/courses/' + ou), base = (c.Path || `/content/enforced/${ou}-${c.Code}/`).replace(/\/$/, '') + '/m2b';
       const before = (await call('GET', LE + ou + '/content/root/')).map(m => m.Id);
       const log = [], made = JSON.parse(localStorage['m2b_made_' + ou] || '[]');
       const keep = () => { localStorage['m2b_made_' + ou] = JSON.stringify(made); };
@@ -123,7 +130,9 @@
       for (const s of man.sections) {
         if (!s.cms.length && !(s.summary || '').replace(/<[^>]*>|\s|&nbsp;/g, '')) continue;
         const title = s.title || `Section ${++n}`;
-        const unit = (await call('POST', LE + ou + '/content/root/', modBody(title, s.summary, !s.visible), J)).Id; made.push(unit); keep();
+        const big = (s.summary || '').length > 15000;   // Brightspace caps unit descriptions: a long one becomes a page in the unit
+        const unit = (await call('POST', LE + ou + '/content/root/', modBody(title, big ? null : s.summary, !s.visible), J)).Id; made.push(unit); keep();
+        if (big) await upload(ou, base, unit, 'About ' + title, 's' + s.id + '_about.html', 'text/html', new Blob([htmlDoc('About ' + title, s.summary)], {type: 'text/html'}), !s.visible).catch(e => log.push({cmid: 's' + s.id, module: 'section summary', name: title, unit: title, result: 'error', detail: e.message.slice(0, 200)}));
         for (const id of s.cms) {
           const it = await get(`m2b_${code}_${id}.json`); if (!it) { log.push({cmid: id, result: 'not exported'}); continue; }
           const row = {cmid: id, module: it.module, name: it.name, unit: title, visible: it.visible};
@@ -151,7 +160,7 @@
               row.result = /medschool\.otago\.ac\.nz/.test(it.url) ? 'partial' : 'replicated'; row.detail = /medschool\.otago\.ac\.nz/.test(it.url) ? 'links back into MedMoodle' : 'link';
             } else if (it.module === 'assign' && it.assign) {
               const a = it.assign, f = {Name: it.name.slice(0, 128), CustomInstructions: {Content: a.intro || '', Type: 'Html'}, Availability: {StartDate: shift(a.start), EndDate: shift(a.cutoff)},
-                GroupTypeId: null, DueDate: shift(a.due), DisplayInCalendar: true, NotificationEmail: null, IsHidden: !it.visible, Assessment: {ScoreDenominator: a.gradetype === 'point' ? a.grade : null, Rubrics: []}};
+                GroupTypeId: null, DueDate: shift(a.due), DisplayInCalendar: !!(a.due || a.start || a.cutoff), NotificationEmail: null, IsHidden: !it.visible, Assessment: {ScoreDenominator: a.gradetype === 'point' && a.grade > 0 ? a.grade : null, Rubrics: []}};
               const folder = await call('POST', LE + ou + '/dropbox/folders/', JSON.stringify(f), J);
               const notes = [];
               if (a.gradetype === 'point' && a.grade) {
@@ -166,8 +175,9 @@
             } else if (it.module === 'quiz') {
               await upload(ou, base, unit, it.name, id + '_quiz.html', 'text/html', new Blob([htmlDoc(it.name, `<p>This quiz runs in MedMoodle. The link goes here when the 2027 quiz is set up.</p>`)], {type: 'text/html'}), true);
               row.result = 'placeholder'; row.detail = 'quiz stays in MedMoodle (hidden placeholder)';
+            } else if (it.module === 'subsection') { row.result = 'skipped'; row.detail = 'its items are built as their own unit';
             } else { row.result = 'not replicated'; row.detail = it.error || ('Moodle ' + it.module + ': no automatic equivalent yet'); }
-          } catch (e) { row.result = 'error'; row.detail = e.message.slice(0, 220); }
+          } catch (e) { row.result = 'error'; row.detail = / 413 /.test(e.message) ? 'file too large for the upload API: upload it by hand' : e.message.slice(0, 220); }
           log.push(row);
         }
       }
