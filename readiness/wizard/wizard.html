@@ -442,16 +442,11 @@ function buildItems(P, live) {
       opts: [['hide', 'Hide it'], ['keep', 'Keep']], sug: 'hide', act: {when: 'hide', label: 'hide', run: () => hideTopic(live, t.id)}});
     if (/^https?:\/\/medschool\.otago\.ac\.nz/i.test(t.url)) items.push({key: 'ext:' + t.id, sec: 'tidy', group: 'Plain links into MedMoodle', title: t.title, sub: t.url,
       opts: [['replace', 'Replace with an LTI link'], ['keep', 'Keep']], sug: 'replace', task: {when: 'replace', text: `Replace the plain MedMoodle link "${t.title}" with an LTI link`}});
-    // Links that go nowhere in 2027: quiz quicklinks (quizzes are not copied: they stay in MedMoodle) and Moodle link codes the import left behind.
-    const where = t.path.join(' / ') + (t.hidden ? ' · hidden from students' : '');
-    if (/type=quiz\b/i.test(t.url) && !(live.quizzes || []).length)
-      items.push({key: 'dead:' + t.id, sec: 'tidy', group: 'Links that go nowhere', title: t.title, sub: `Aoroa quiz link · ${where}. The quiz was not copied: Med quizzes stay in MedMoodle (see Quizzes).`,
-        opts: [['remove', 'Remove the dead link'], ['keep', 'Keep for now']], sug: 'remove', act: {when: 'remove', label: 'remove', run: () => deleteTopic(live, t.id)}});
-    if (/\$@[A-Z]+\*?\d*@\$/.test(t.url))
-      items.push({key: 'dead:' + t.id, sec: 'tidy', group: 'Links that go nowhere', title: t.title, sub: `Moodle link code left by the import (${t.url.match(/\$@[^@]+@\$/)[0]}) · ${where}`,
-        opts: [['task', 'Fix by hand'], ['remove', 'Remove it'], ['keep', 'Keep']], sug: 'task',
-        task: {when: 'task', text: `Fix the link "${t.title}" (${t.path.join(' / ')}): it still points at a MedMoodle course`},
-        act: {when: 'remove', label: 'remove', run: () => deleteTopic(live, t.id)}});
+    // Med rule: links that go nowhere are removed. A whole-course copy removes them itself; any left (e.g. a course set up by hand) show here.
+    const why = deadLink(t, live.quizzes);
+    if (why) items.push({key: 'dead:' + t.id, sec: 'tidy', group: 'Links that go nowhere (Med rule: remove)', title: t.title,
+      sub: `${why} · ${t.path.join(' / ')}${t.hidden ? ' · hidden from students' : ''}`,
+      opts: [['remove', 'Remove the dead link'], ['keep', 'Keep for now']], sug: 'remove', act: {when: 'remove', label: 'remove', run: () => deleteTopic(live, t.id)}});
   });
   return items;
 }
@@ -515,6 +510,9 @@ async function courseCopy(live, src) {
     else notes.push(`"${m.Title}" now appears twice: merge by hand`);
   }
   live.target = await toc(live.ou); live.pages = null;
+  live.quizzes = (await quizNames(live.ou)) || ['(could not read quizzes)'];
+  const removed = await removeDeadLinks(live);  // Med rule: dead links are removed
+  if (removed.length) { notes.push(`removed ${removed.length} dead link(s) (Med rule): ${removed.join(', ')}`); live.target = await toc(live.ou); }
   return `copy ${status === 'COMPLETE' ? 'complete' : 'complete with errors (see Import/Export/Copy Components)'} in ${Math.round((Date.now() - t0) / 1000)} s` + (notes.length ? '; ' + notes.join('; ') : '');
 }
 async function loadPages(live) {
@@ -564,6 +562,18 @@ async function hideTopic(live, id) {
   const t = await api('GET', LE + live.ou + '/content/topics/' + id);
   await api('PUT', LE + live.ou + '/content/topics/' + id, JSON.stringify(Object.assign(t, {IsHidden: true})), 'application/json');
   return 'hidden';
+}
+// A link that goes nowhere in 2027: an Aoroa quiz link when the course has no quizzes (Med quizzes stay in MedMoodle and are
+// never copied), or a Moodle link code the import left behind ($@COURSEVIEWBYID*2745@$). Returns why, or ''.
+function deadLink(t, quizzes) {
+  if (/type=quiz\b/i.test(t.url) && !(quizzes || []).length) return 'Aoroa quiz link to a quiz that was not copied (Med quizzes stay in MedMoodle)';
+  const code = t.url.match(/\$@[A-Z]+\*?\d*@\$/);
+  return code ? 'Moodle link code left by the import (' + code[0] + ')' : '';
+}
+async function removeDeadLinks(live) {
+  const dead = live.target.topics.filter(t => deadLink(t, live.quizzes));
+  for (const t of dead) await deleteTopic(live, t.id);
+  return dead.map(t => '"' + t.title + '"');
 }
 async function deleteTopic(live, id) {
   await api('DELETE', LE + live.ou + '/content/topics/' + id);

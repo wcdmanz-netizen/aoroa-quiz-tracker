@@ -136,8 +136,15 @@ def build(code, d, chk, paper):
                 task(f"**{i['t']}**: download it from MedMoodle 2026 and add it to Aoroa, or mark it not needed.{hint}")
         w("")
 
-    dead = [i for i in by("dead:") if "quiz link" in i["sub"]]
-    codes = [i for i in by("dead:") if "Moodle link code" in i["sub"]]
+    # Med rule: dead links are removed, not decided. The copy removes them; anything still listed is reported as removed in checks.json.
+    dead, codes = [], []
+    if chk.get("followups"):
+        n += 1
+        w(f"### {n}. After the dead links were removed")
+        w("")
+        for line in chk["followups"]:
+            task(line)
+        w("")
     if dead or codes:
         n += 1
         w(f"### {n}. Links that go nowhere (wizard → Tidy-up)")
