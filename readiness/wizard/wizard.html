@@ -70,7 +70,7 @@ const HUB_BASE = (location.pathname.match(/^\/content\/enforced\/[^/]+\//) || ['
 const STORE_MODULE = 'Wizard decisions (do not edit)';
 const TEMPLATE_SECTIONS = ['Mea Hirahira | Essentials', 'Aromatawai | Assessments'];
 const MEDMOODLE_DEPLOYMENT = '70e724e2-c9af-47a6-bd28-83b68851bf40';
-const ENABLE_QUIZ_LINKS = false; // switch on once tested on one Med paper
+const ENABLE_QUIZ_LINKS = true; // tested on 2027d4_Surg (First Quarter MCQ), 7 Dec 2026
 const HOMES = ['Aoroa Surveys', 'Aoroa Checklist', 'Aoroa Groups with self-enrol', 'Aoroa Zoom link', 'Turnitin in an Aoroa assignment',
   'Aoroa certificates', 'Aoroa discussions', 'MedSchool (booking into sessions)', 'Stays in MedMoodle, linked by LTI', 'Not migrated'];
 
@@ -398,8 +398,16 @@ function buildItems(P, live) {
   // Quizzes
   const tools = P.tools || {};
   P.acts.filter(a => a.g === 'quiz' && a.v && !String(a.s).startsWith('n/a')).forEach(a => {
-    const isLinked = linked(a.n);
-    const toolName = Object.keys(tools).find(k => norm(k) === norm(a.n));
+    // MedMoodle names published tools "Quiz: <name>"; the Aoroa link and content topic carry the plain name.
+    const hasLink = linked(a.n), placed = hasLink && target.topics.some(t => norm(t.title) === norm(a.n));
+    const isLinked = placed ? hasLink : null;
+    const toolName = Object.keys(tools).find(k => norm(k.replace(/^Quiz:\s*/i, '')) === norm(a.n));
+    if (hasLink && !placed) {
+      items.push({key: 'quiz:' + norm(a.n), sec: 'quiz', title: a.n, raw: true,
+        sub: '<span class="tag">LTI link created: place it in Content</span> In Aoroa open <b>Aromatawai | Assessments</b> → Add → Add Existing → External Tool Activity → pick "' + esc(a.n) + '". It arrives visible: hide it until the quiz is checked.',
+        opts: [['keep', 'Needed in 2027'], ['skip', 'Not needed']], sug: 'keep', task: {when: 'keep', text: `Place the LTI link "${a.n}" in Aromatawai | Assessments (Add Existing → External Tool Activity)`}});
+      return;
+    }
     const f = a.f || '';
     const stage = isLinked ? 'Linked from Aoroa' : toolName ? 'Published in MedMoodle 2027: ready to link'
       : f.startsWith('in Moodle 2027') ? 'In MedMoodle 2027, not published as an LTI tool yet'
@@ -409,7 +417,7 @@ function buildItems(P, live) {
       : `Copy "${a.n}" from MedMoodle 2026 (${MOODLE}/course/view.php?id=${P.moodle26}) to 2027, publish it, link it` + (f.startsWith('only an Aoroa') ? '; retire the Aoroa copy' : '');
     items.push({key: 'quiz:' + norm(a.n), sec: 'quiz', title: a.n, sub: `<span class="tag ${isLinked ? 'ok' : toolName ? '' : 'warn'}">${esc(stage)}</span>`, raw: true,
       done: !!isLinked, doneNote: 'linked as "' + isLinked + '"', opts: [['keep', 'Needed in 2027'], ['skip', 'Not needed']], sug: 'keep',
-      act: toolName && ENABLE_QUIZ_LINKS ? {when: 'keep', label: 'create link', run: () => createQuizLink(live, toolName, tools[toolName])} : null,
+      act: toolName && ENABLE_QUIZ_LINKS ? {when: 'keep', label: 'create link', run: () => createQuizLink(live, a.n, tools[toolName])} : null,
       task: {when: 'keep', text: step}});
   });
   // Activity-type decisions
